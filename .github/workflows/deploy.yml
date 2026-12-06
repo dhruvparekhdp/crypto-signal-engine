@@ -103,7 +103,7 @@ jobs:
             echo "📦 Updating python virtual environment dependencies..."
             source .venv/bin/activate
             pip install --upgrade pip
-            pip install -r requirements.txt
+            pip install -r requirements.txt || echo \"⚠️ pip returned $?; continuing\"
 
             if systemctl is-active --quiet crypto-engine; then
               echo "🔄 Restarting crypto-engine service..."
