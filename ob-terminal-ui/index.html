@@ -279,7 +279,7 @@
           <span class="text-slate-700">|</span>
           <span class="flex items-center gap-1.5 text-emerald-400">
             <span id="liveDotHeader" class="w-1.5 h-1.5 rounded-full bg-emerald-400 live-dot"></span>
-            <span id="liveStatusText">LIVE SIM</span>
+            <span id="liveStatusText">CONNECTING</span>
           </span>
           <span id="feedSourceChip" class="hidden px-1.5 py-0.5 rounded border border-emerald-500/35 bg-emerald-500/10 text-emerald-300 text-[10px]">DELTA PRIMARY</span>
           <span id="safetyChip" class="hidden px-1.5 py-0.5 rounded border border-amber-500/35 bg-amber-500/10 text-amber-200 text-[10px]">PAPER</span>
@@ -2962,7 +2962,7 @@
         } catch (err) {
           if (!LIVE.enabled) {
             const status = document.getElementById('liveStatusText');
-            if (status) status.textContent = 'LIVE SIM';
+            if (status) status.textContent = 'CONNECTING';
           }
         }
       }
@@ -2970,7 +2970,12 @@
       function startLiveBridge() {
         pollLiveFlow(true);
         if (LIVE.timer) clearInterval(LIVE.timer);
-        LIVE.timer = setInterval(() => pollLiveFlow(false), LIVE.pollMs);
+        let ticks = 0;
+        LIVE.timer = setInterval(() => {
+          ticks += 1;
+          // Full rebuild every ~30s so ranks / narratives stay honest.
+          pollLiveFlow(ticks % 15 === 0);
+        }, LIVE.pollMs);
       }
 
       // Boot sequence
