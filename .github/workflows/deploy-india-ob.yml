@@ -1,0 +1,39 @@
+name: Deploy OB to India host
+on:
+  workflow_dispatch:
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: SSH deploy to 79.182
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: 79.182.11.183
+          username: ${{ secrets.EC2_USER || 'ubuntu' }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          port: ${{ secrets.EC2_PORT || 22 }}
+          script_stop: false
+          command_timeout: 10m
+          script: |
+            set +e
+            echo "whoami=$(whoami) host=$(hostname) ip=$(curl -s -m 3 ifconfig.me)"
+            cd ~/crypto-signal-engine || cd /home/ubuntu/crypto-signal-engine || cd /home/dhruv/crypto-signal-engine || { ls -la ~; exit 1; }
+            pwd
+            git fetch origin main
+            git reset --hard origin/main
+            echo "commit=$(git rev-parse --short HEAD)"
+            source .venv/bin/activate
+            python -m pip install --upgrade pip
+            python -m pip install -r requirements.txt
+            sudo systemctl restart crypto-engine || sudo systemctl start crypto-engine
+            sleep 4
+            for i in 1 2 3 4 5 6 7 8 9 10; do
+              code=$(curl -sS -o /tmp/h -w '%{http_code}' --max-time 8 http://127.0.0.1:8080/health || echo 000)
+              echo "health attempt $i: $code"
+              [ "$code" = "200" ] && break
+              sleep 3
+            done
+            curl -sS -o /dev/null -w "ob:%{http_code}\n" http://127.0.0.1:8080/ob
+            curl -sS -o /dev/null -w "flow:%{http_code}\n" "http://127.0.0.1:8080/api/ob/flow?symbol=BTCUSDT"
+            curl -sS http://127.0.0.1:8080/api/ob/meta | head -c 400
+            echo

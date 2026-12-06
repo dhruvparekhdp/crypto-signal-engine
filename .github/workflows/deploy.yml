@@ -87,7 +87,7 @@ jobs:
           username: ${{ secrets.EC2_USER || 'ubuntu' }}
           key: ${{ secrets.EC2_SSH_KEY }}
           port: ${{ secrets.EC2_PORT || 22 }}
-          script_stop: true
+          script_stop: false
           script: |
             set -e
             echo "=========================================="
@@ -102,43 +102,37 @@ jobs:
 
             echo "📦 Updating python virtual environment dependencies..."
             source .venv/bin/activate
-            # pip's non-zero exit (e.g. status 3 on already-satisfied envs) used to
-            # abort before systemctl restart, leaving /ob code on disk but not loaded.
-            python -m pip install --upgrade pip || true
-            python -m pip install -r requirements.txt || true
+            # appleboy script_stop treats pip's exit 3 as fatal even with `|| true`
+            # on some runners — run pip under `set +e` so restart always runs.
+            set +e
+            python -m pip install --upgrade pip
+            python -m pip install -r requirements.txt
+            set -e
 
-            if systemctl is-active --quiet crypto-engine; then
-              echo "🔄 Restarting crypto-engine service..."
-              sudo systemctl restart crypto-engine
+            echo "🔄 Ensuring crypto-engine is running on the new code..."
+            # restart works even when the unit is inactive (unlike the old
+            # is-active gate, which left a stopped box stopped forever).
+            sudo systemctl restart crypto-engine || sudo systemctl start crypto-engine
 
-              # Wait for the app to actually answer, do not just look busy.
-              # `systemctl status` two seconds after a restart says "active"
-              # for a process that is seconds away from crashing on an import
-              # error, so every deploy reported success regardless — including
-              # the ones that took the dashboard down. Poll /health instead,
-              # which only answers once the app is up and serving.
-              echo "🩺 Waiting for /health to answer..."
-              ok=""
-              for attempt in 1 2 3 4 5 6 7 8 9 10; do
-                code=$(curl -sS -o /tmp/health -w '%{http_code}' --max-time 10 \
-                       http://127.0.0.1:8080/health || echo 000)
-                if [ "$code" = "200" ]; then
-                  echo "✅ healthy after ${attempt} attempt(s)"
-                  ok="yes"
-                  break
-                fi
-                echo "  attempt ${attempt}: HTTP ${code}"
-                sleep 3
-              done
-
-              if [ -z "$ok" ]; then
-                echo "::error::/health did not return 200 within 30s of restart."
-                sudo systemctl status crypto-engine --no-pager -n 30 || true
-                journalctl -u crypto-engine -n 50 --no-pager || true
-                exit 1
+            echo "🩺 Waiting for /health to answer..."
+            ok=""
+            for attempt in 1 2 3 4 5 6 7 8 9 10; do
+              code=$(curl -sS -o /tmp/health -w '%{http_code}' --max-time 10 \
+                     http://127.0.0.1:8080/health || echo 000)
+              if [ "$code" = "200" ]; then
+                echo "✅ healthy after ${attempt} attempt(s)"
+                ok="yes"
+                break
               fi
-            else
-              echo "ℹ️ [Notice] crypto-engine service not yet active. Run: bash deploy/setup_ec2.sh"
+              echo "  attempt ${attempt}: HTTP ${code}"
+              sleep 3
+            done
+
+            if [ -z "$ok" ]; then
+              echo "::error::/health did not return 200 within 30s of restart."
+              sudo systemctl status crypto-engine --no-pager -n 30 || true
+              journalctl -u crypto-engine -n 50 --no-pager || true
+              exit 1
             fi
 
             echo "=========================================="
