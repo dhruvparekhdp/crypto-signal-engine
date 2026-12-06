@@ -108,7 +108,9 @@ async def test_swing_trades_open_through_a_news_blackout_by_default():
 @pytest.mark.asyncio
 async def test_l2_daily_loss_limit_stops_new_swing_trades():
     from scheduler.runner import AppRunner
-    now = datetime.now(UTC)
+    # Keep closed_at on the same UTC calendar day as `now` — a 1h lookback can
+    # cross midnight and empty the daily bucket (deploy flake on 06 Dec 2026).
+    now = datetime.now(UTC).replace(hour=12, minute=0, second=0, microsecond=0)
     trades = [SimpleNamespace(symbol="btcusdt", closed_at=now - timedelta(hours=1), net_pnl=-150.0, side="long")] * 2
     r = AppRunner()
     with patch("scheduler.runner.settings.swing_daily_loss_pct", 9.0):
