@@ -102,8 +102,10 @@ jobs:
 
             echo "📦 Updating python virtual environment dependencies..."
             source .venv/bin/activate
-            pip install --upgrade pip
-            pip install -r requirements.txt
+            # pip's non-zero exit (e.g. status 3 on already-satisfied envs) used to
+            # abort before systemctl restart, leaving /ob code on disk but not loaded.
+            python -m pip install --upgrade pip || true
+            python -m pip install -r requirements.txt
 
             if systemctl is-active --quiet crypto-engine; then
               echo "🔄 Restarting crypto-engine service..."
