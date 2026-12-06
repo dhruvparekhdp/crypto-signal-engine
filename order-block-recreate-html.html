@@ -1,0 +1,2700 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Order Block — Institutional Flow &amp; Order-Block Terminal</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-void: #040709;
+      --bg-panel: #080d11;
+      --bg-card: #091014;
+      --bull: #22f09a;
+      --bull-mid: #14b872;
+      --bull-dim: rgba(34, 240, 154, 0.16);
+      --bear: #ff3b5c;
+      --bear-mid: #d62849;
+      --bear-dim: rgba(255, 59, 92, 0.16);
+      --amber: #f59e0b;
+      --border-subtle: rgba(148, 163, 184, 0.12);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background-color: var(--bg-void);
+      color: #e2e8f0;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      overflow-x: hidden;
+      user-select: none;
+    }
+
+    .font-mono-tech {
+      font-family: 'JetBrains Mono', monospace;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Subtle dark scanline & radial atmosphere */
+    .terminal-bg {
+      background:
+        radial-gradient(ellipse 60% 45% at 45% 22%, rgba(20, 184, 114, 0.06), transparent 70%),
+        radial-gradient(ellipse 60% 45% at 45% 82%, rgba(255, 59, 92, 0.055), transparent 70%),
+        linear-gradient(180deg, #040709 0%, #05090c 50%, #040608 100%);
+    }
+
+    /* Corner brackets for Top 3 cards & central spine selection */
+    .corner-brackets {
+      position: relative;
+    }
+    .corner-brackets::before,
+    .corner-brackets::after {
+      content: '';
+      position: absolute;
+      inset: -1px;
+      pointer-events: none;
+      z-index: 20;
+    }
+    .corner-brackets-bull {
+      background-image:
+        linear-gradient(to right, rgba(255,255,255,0.85) 10px, transparent 10px),
+        linear-gradient(to bottom, rgba(255,255,255,0.85) 10px, transparent 10px),
+        linear-gradient(to left, rgba(255,255,255,0.85) 10px, transparent 10px),
+        linear-gradient(to bottom, rgba(255,255,255,0.85) 10px, transparent 10px),
+        linear-gradient(to right, rgba(255,255,255,0.85) 10px, transparent 10px),
+        linear-gradient(to top, rgba(255,255,255,0.85) 10px, transparent 10px),
+        linear-gradient(to left, rgba(255,255,255,0.85) 10px, transparent 10px),
+        linear-gradient(to top, rgba(255,255,255,0.85) 10px, transparent 10px);
+      background-position: top left, top left, top right, top right, bottom left, bottom left, bottom right, bottom right;
+      background-size: 12px 1.5px, 1.5px 12px;
+      background-repeat: no-repeat;
+    }
+
+    /* Stock card base styling */
+    .ob-card {
+      position: relative;
+      overflow: hidden;
+      border-radius: 5px;
+      cursor: pointer;
+      transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease, opacity 0.2s ease;
+    }
+    .ob-card-bull {
+      background: linear-gradient(135deg, rgba(8, 22, 18, 0.92) 0%, rgba(5, 13, 11, 0.96) 100%);
+      border: 1px solid rgba(34, 240, 154, 0.28);
+      box-shadow: inset 0 0 18px rgba(34, 240, 154, 0.04);
+    }
+    .ob-card-bull:hover,
+    .ob-card-bull.is-active {
+      border-color: rgba(52, 255, 176, 0.95);
+      box-shadow: 0 0 18px rgba(34, 240, 154, 0.35), inset 0 0 22px rgba(34, 240, 154, 0.14);
+      transform: translateY(-1px);
+      z-index: 15;
+    }
+    .ob-card-bear {
+      background: linear-gradient(135deg, rgba(26, 9, 14, 0.92) 0%, rgba(14, 6, 9, 0.96) 100%);
+      border: 1px solid rgba(255, 59, 92, 0.28);
+      box-shadow: inset 0 0 18px rgba(255, 59, 92, 0.04);
+    }
+    .ob-card-bear:hover,
+    .ob-card-bear.is-active {
+      border-color: rgba(255, 107, 133, 0.95);
+      box-shadow: 0 0 18px rgba(255, 59, 92, 0.35), inset 0 0 22px rgba(255, 59, 92, 0.14);
+      transform: translateY(-1px);
+      z-index: 15;
+    }
+    .ob-card.is-dimmed {
+      opacity: 0.28;
+      filter: saturate(0.5);
+    }
+
+    /* Sector pill card */
+    .sector-pill {
+      background: rgba(7, 13, 17, 0.78);
+      backdrop-filter: blur(4px);
+      border: 1px solid rgba(148, 163, 184, 0.14);
+      border-radius: 4px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .sector-pill:hover,
+    .sector-pill.is-selected {
+      background: rgba(14, 24, 30, 0.96);
+      border-color: rgba(255, 255, 255, 0.45);
+      transform: translateX(2px);
+    }
+    .sector-pill.is-bull-selected {
+      border-color: rgba(34, 240, 154, 0.85);
+      box-shadow: 0 0 12px rgba(34, 240, 154, 0.25);
+    }
+    .sector-pill.is-bear-selected {
+      border-color: rgba(255, 59, 92, 0.85);
+      box-shadow: 0 0 12px rgba(255, 59, 92, 0.25);
+    }
+
+    /* Glass popover card */
+    .ob-popover {
+      background: rgba(7, 11, 14, 0.96);
+      backdrop-filter: blur(14px);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.85), 0 0 1px rgba(255, 255, 255, 0.12);
+      transition: opacity 0.16s ease, transform 0.16s ease;
+    }
+
+    /* Custom slim scrollbar */
+    ::-webkit-scrollbar {
+      width: 5px;
+      height: 5px;
+    }
+    ::-webkit-scrollbar-track {
+      background: rgba(4, 7, 9, 0.8);
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.24);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(148, 163, 184, 0.45);
+    }
+
+    @keyframes pulseSoft {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.85); }
+    }
+    .live-dot {
+      animation: pulseSoft 1.8s ease-in-out infinite;
+    }
+
+    /* Responsive container for desktop panoramic cockpit vs tablet/mobile */
+    @media (max-width: 1120px) {
+      #cockpitScrollWrap {
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+      }
+      #cockpitStage {
+        min-width: 1180px;
+      }
+    }
+  </style>
+</head>
+<body class="terminal-bg text-slate-200 antialiased">
+
+  <!-- Outer Application Shell -->
+  <div class="flex h-screen w-screen overflow-hidden">
+
+    <!-- Left Slim Navigation Rail (matching video chrome) -->
+    <aside class="hidden sm:flex flex-col items-center justify-between w-11 shrink-0 bg-[#05080b] border-r border-slate-800/70 py-2.5 z-30">
+      <div class="flex flex-col items-center gap-3">
+        <!-- Order-Block Brand Mark -->
+        <button id="btnResetAll" title="Order-Block Terminal (Reset Filters)" class="w-7 h-7 rounded-md bg-emerald-500/15 border border-emerald-400/40 flex items-center justify-center hover:bg-emerald-500/25 transition">
+          <svg class="w-4 h-4 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <rect x="3" y="4" width="7" height="16" rx="1.5"/>
+            <rect x="14" y="4" width="7" height="7" rx="1.5" fill="rgba(34,240,154,0.35)"/>
+            <rect x="14" y="14" width="7" height="6" rx="1.5" stroke="#ff3b5c" fill="rgba(255,59,92,0.35)"/>
+          </svg>
+        </button>
+
+        <div class="w-5 h-px bg-slate-800 my-0.5"></div>
+
+        <!-- View: Flow Matrix -->
+        <button data-nav="flow" title="Order-Block Flow Matrix" class="nav-btn w-8 h-8 rounded-md flex items-center justify-center bg-emerald-500/15 text-emerald-400 border border-emerald-500/35 transition">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+            <path d="M3 12c4 0 5-7 9-7s5 14 9 14"/>
+            <path d="M3 12c4 0 5 5 9 5s5-10 9-10" opacity="0.55"/>
+          </svg>
+        </button>
+
+        <!-- View: Top Picks Drawer -->
+        <button id="btnOpenPicksNav" data-nav="picks" title="Top Picks Setup Cards (IREDA & FORTIS)" class="nav-btn w-8 h-8 rounded-md flex items-center justify-center text-slate-400 hover:text-slate-100 hover:bg-slate-800/70 transition">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+            <rect x="3" y="3" width="8" height="8" rx="1.5"/>
+            <rect x="13" y="3" width="8" height="8" rx="1.5"/>
+            <rect x="3" y="13" width="8" height="8" rx="1.5"/>
+            <rect x="13" y="13" width="8" height="8" rx="1.5"/>
+          </svg>
+        </button>
+
+        <!-- Search Trigger -->
+        <button id="btnSearchNav" title="Quick Search 210 Stocks (⌘K)" class="w-8 h-8 rounded-md flex items-center justify-center text-slate-400 hover:text-slate-100 hover:bg-slate-800/70 transition">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+            <circle cx="11" cy="11" r="7"/>
+            <path d="m20 20-3.5-3.5"/>
+          </svg>
+        </button>
+
+        <!-- Pause/Play Live Feed -->
+        <button id="btnLiveNav" title="Toggle Live Market Pulse (Space)" class="w-8 h-8 rounded-md flex items-center justify-center text-emerald-400 hover:bg-slate-800/70 transition">
+          <svg id="iconPauseNav" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="6" y="4" width="4" height="16" rx="1"/>
+            <rect x="14" y="4" width="4" height="16" rx="1"/>
+          </svg>
+          <svg id="iconPlayNav" class="w-4 h-4 hidden" viewBox="0 0 24 24" fill="currentColor">
+            <polygon points="6,4 20,12 6,20"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="flex flex-col items-center gap-2.5">
+        <div title="NSE F&O Live Feed Connected" class="flex flex-col items-center gap-1">
+          <span class="w-2 h-2 rounded-full bg-emerald-400 live-dot shadow-[0_0_8px_#22f09a]"></span>
+          <span class="font-mono-tech text-[9px] text-slate-500">NSE</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Right Content Column -->
+    <div class="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
+
+      <!-- Compact Top Toolbar -->
+      <header class="h-10 shrink-0 px-2.5 sm:px-3.5 bg-[#05080b]/95 border-b border-slate-800/70 flex items-center justify-between gap-2 z-30">
+        <!-- Left: Search Input Trigger + Active Filter Chip -->
+        <div class="flex items-center gap-2 min-w-0">
+          <button id="btnSearchBar" class="flex items-center gap-2 h-7 px-2.5 rounded-md bg-[#0b1116] border border-slate-800 hover:border-slate-600 text-xs text-slate-400 transition w-44 sm:w-64">
+            <svg class="w-3.5 h-3.5 text-slate-500 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="11" cy="11" r="7"/>
+              <path d="m20 20-3.5-3.5"/>
+            </svg>
+            <span class="truncate">Search 210 stocks</span>
+            <kbd class="ml-auto hidden sm:inline-flex items-center px-1.5 py-0.5 rounded bg-slate-800/90 text-[10px] font-mono-tech text-slate-400 border border-slate-700/70">⌘K</kbd>
+          </button>
+
+          <!-- Active Sector / Stock Filter Pill -->
+          <div id="activeFilterBadge" class="hidden items-center gap-1.5 h-7 px-2 rounded-md bg-emerald-500/10 border border-emerald-500/35 text-[11px] font-mono-tech text-emerald-300">
+            <span id="activeFilterText">SECTOR: REALTY</span>
+            <button id="btnClearFilter" class="ml-1 text-slate-400 hover:text-white">&times;</button>
+          </div>
+        </div>
+
+        <!-- Center: Brand + Live Market Clock -->
+        <div class="hidden md:flex items-center gap-3 text-[11px] font-mono-tech">
+          <span class="text-slate-500 tracking-wider uppercase">ORDER-BLOCK.COM</span>
+          <span class="text-slate-700">|</span>
+          <span class="flex items-center gap-1.5 text-emerald-400">
+            <span id="liveDotHeader" class="w-1.5 h-1.5 rounded-full bg-emerald-400 live-dot"></span>
+            <span id="liveStatusText">LIVE SIM</span>
+          </span>
+          <span id="marketClock" class="text-slate-300 bg-slate-900/90 px-2 py-0.5 rounded border border-slate-800">15:30:00 IST</span>
+        </div>
+
+        <!-- Right: Action Buttons -->
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button id="btnTogglePicks" class="h-7 px-2.5 rounded-md bg-gradient-to-r from-emerald-500/15 to-rose-500/15 border border-slate-700/80 hover:border-slate-500 text-[11px] font-mono-tech font-medium text-slate-200 flex items-center gap-1.5 transition">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+            <span>TOP PICKS</span>
+            <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
+          </button>
+          <button id="btnToggleLive" class="h-7 px-2.5 rounded-md bg-[#0b1116] border border-slate-800 hover:border-slate-600 text-[11px] font-mono-tech text-slate-300 transition">
+            PAUSE
+          </button>
+        </div>
+      </header>
+
+      <!-- Main Cockpit Scrollable Wrapper (panoramic on desktop, swipeable on narrow screens) -->
+      <div id="cockpitScrollWrap" class="flex-1 relative overflow-hidden">
+        <div id="cockpitStage" class="relative w-full h-full flex flex-col">
+
+          <!-- ROW 1: Top Beeswarm Breadth Distribution Header (matches Image 1, 7, 8) -->
+          <div class="relative h-[74px] shrink-0 w-full flex items-stretch border-b border-slate-800/40 bg-[#040709]/80 z-20">
+            <!-- Left + Center Beeswarm Canvas (aligned over Flow + Spine = ~59% width) -->
+            <div class="relative w-[57%] h-full flex flex-col">
+              <!-- Lagging / Leading Sector Text Labels -->
+              <div class="absolute top-1.5 inset-x-0 px-4 flex items-center justify-between pointer-events-none z-10 text-[10px] font-mono-tech tracking-wider">
+                <div class="flex items-center gap-1.5 ml-[12%]">
+                  <span class="text-slate-500">LAGGING SECTOR</span>
+                  <span id="laggingSectorName" class="text-slate-100 font-bold">PHARMA</span>
+                  <span id="laggingSectorPct" class="text-rose-400 font-semibold">-0.68%</span>
+                  <span class="text-rose-500 text-xs leading-none">↘</span>
+                </div>
+                <div class="flex items-center gap-1.5 mr-[14%]">
+                  <span class="text-emerald-400 text-xs leading-none">↗</span>
+                  <span class="text-slate-500">LEADING SECTOR</span>
+                  <span id="leadingSectorName" class="text-slate-100 font-bold">REALTY</span>
+                  <span id="leadingSectorPct" class="text-emerald-400 font-semibold">+1.12%</span>
+                </div>
+              </div>
+              <canvas id="beeswarmCanvas" class="w-full h-full block cursor-crosshair"></canvas>
+            </div>
+
+            <!-- Bullish / Bearish Breadth Counters (aligned right above Central Spine) -->
+            <div class="w-[10%] min-w-[92px] flex flex-col items-end justify-center pr-3 border-r border-slate-800/30 font-mono-tech">
+              <div class="flex items-center gap-1 text-[9px] tracking-widest text-slate-400">
+                <span class="text-emerald-400">▲</span>
+                <span>BULLISH</span>
+              </div>
+              <div id="bullishCountEl" class="text-[20px] leading-tight font-bold text-[#22f09a] drop-shadow-[0_0_10px_rgba(34,240,154,0.45)]">130</div>
+              <div class="flex items-center gap-1 text-[9px] tracking-widest text-slate-400 mt-0.5">
+                <span class="text-rose-500">▼</span>
+                <span>BEARISH</span>
+              </div>
+              <div id="bearishCountEl" class="text-[18px] leading-tight font-bold text-[#ff3b5c] drop-shadow-[0_0_10px_rgba(255,59,92,0.4)]">80</div>
+            </div>
+
+            <!-- Top-Right Legend / Telemetry Strip over the 4-Column Card Grid -->
+            <div class="flex-1 flex items-center justify-between px-3 text-[10px] font-mono-tech">
+              <div class="flex flex-col gap-1">
+                <div class="flex items-center gap-2">
+                  <span class="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 font-semibold">TOP 20 BULLISH</span>
+                  <span class="text-slate-500">TIERED BY CONVICTION &amp; OB STRENGTH</span>
+                </div>
+                <div class="flex items-center gap-3 text-slate-400">
+                  <span><span class="text-slate-300">COL 1:</span> #13–20</span>
+                  <span><span class="text-slate-300">COL 2:</span> #08–12</span>
+                  <span><span class="text-slate-300">COL 3:</span> #04–07</span>
+                  <span class="text-emerald-400 font-semibold">COL 4: TOP 3 PICKS</span>
+                </div>
+              </div>
+              <div class="hidden xl:flex flex-col items-end gap-1 text-right">
+                <span class="text-slate-400">HOVER ANY CARD OR SPINE TO TRACE FLOW</span>
+                <span class="text-slate-500">CLICK TO PIN ORDER-BLOCK CHART</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- ROW 2: Unified Flow Canvas + Sector Overlay + 4-Column Asymmetric Stock Cards -->
+          <div id="workspaceArea" class="relative flex-1 w-full min-h-0 overflow-hidden">
+
+            <!-- Full-Bleed Main Canvas (Draws: Breadth bar, Y-axis, Density heatmap, 210 Intraday Curves, Central Spine, Brackets, Fiber-Optic Bezier Connectors) -->
+            <canvas id="flowCanvas" class="absolute inset-0 w-full h-full block z-0"></canvas>
+
+            <!-- Sector Cards Overlay (Positioned over left edge of Flow Canvas, clickable) -->
+            <div id="sectorOverlay" class="absolute top-0 bottom-4 left-[4.2%] w-[12.2%] min-w-[132px] max-w-[178px] pointer-events-none z-10 flex flex-col justify-between py-2">
+              <!-- Bullish Sectors Stack -->
+              <div id="bullSectorsContainer" class="flex flex-col gap-[3px] pointer-events-auto"></div>
+              <!-- Bearish Sectors Stack -->
+              <div id="bearSectorsContainer" class="flex flex-col gap-[3px] pointer-events-auto"></div>
+            </div>
+
+            <!-- Right Side: 4-Column Asymmetric Tiered Stock Cards Grid (58.5% to 99.4% of width) -->
+            <div id="cardsPanel" class="absolute top-1.5 bottom-2 right-1.5 left-[58.5%] flex flex-col justify-between gap-2 z-10">
+
+              <!-- TOP HALF: TOP 20 BULLISH CARDS (4 Columns: 8, 5, 4, 3) -->
+              <div id="bullCardsGrid" class="flex-1 min-h-0 grid gap-1.5" style="grid-template-columns: 0.72fr 0.88fr 1.08fr 1.48fr;">
+                <div id="bullCol1" class="flex flex-col gap-1 min-h-0"></div>
+                <div id="bullCol2" class="flex flex-col gap-1.5 min-h-0"></div>
+                <div id="bullCol3" class="flex flex-col gap-1.5 min-h-0"></div>
+                <div id="bullCol4" class="flex flex-col gap-1.5 min-h-0"></div>
+              </div>
+
+              <!-- Crisp Subtle Center Divider Space -->
+              <div class="h-[2px] w-full bg-gradient-to-r from-slate-300/60 via-slate-500/30 to-transparent shrink-0"></div>
+
+              <!-- BOTTOM HALF: TOP 20 BEARISH CARDS (4 Columns: 8, 5, 4, 3) -->
+              <div id="bearCardsGrid" class="flex-1 min-h-0 grid gap-1.5" style="grid-template-columns: 0.72fr 0.88fr 1.08fr 1.48fr;">
+                <div id="bearCol1" class="flex flex-col gap-1 min-h-0"></div>
+                <div id="bearCol2" class="flex flex-col gap-1.5 min-h-0"></div>
+                <div id="bearCol3" class="flex flex-col gap-1.5 min-h-0"></div>
+                <div id="bearCol4" class="flex flex-col gap-1.5 min-h-0"></div>
+              </div>
+
+            </div>
+          </div>
+
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- FLOATING ORDER-BLOCK INSPECTION POPOVER (Appears on hover/click of any stock, matching Images 2, 3, 5, 7) -->
+  <div id="stockPopover" class="ob-popover fixed z-50 hidden w-[360px] sm:w-[410px] rounded-lg border overflow-hidden pointer-events-auto">
+    <!-- Left Neon Accent Stripe -->
+    <div id="popAccentBar" class="absolute top-0 bottom-0 left-0 w-[3px] bg-emerald-400"></div>
+
+    <div class="pl-3.5 pr-3 pt-2.5 pb-2.5">
+      <!-- Popover Top Header -->
+      <div class="flex items-start justify-between gap-2 pb-2 border-b border-slate-800/80">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div id="popBadge" class="w-8 h-8 rounded-md flex items-center justify-center font-mono-tech font-bold text-xs shrink-0 border">
+            IR
+          </div>
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5">
+              <h3 id="popSymbol" class="font-mono-tech font-bold text-sm text-white tracking-wide truncate">IREDA</h3>
+              <span id="popPinBadge" class="hidden px-1.5 py-0.2 rounded text-[9px] font-mono-tech bg-slate-800 text-slate-300 border border-slate-700">PINNED</span>
+            </div>
+            <p id="popSubtitle" class="font-mono-tech text-[10px] text-slate-400 truncate">IREDA · NBFC</p>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2 shrink-0">
+          <!-- Mini Sparkline Canvas -->
+          <canvas id="popSparkCanvas" width="88" height="24" class="block"></canvas>
+          <button id="btnClosePopover" title="Close (Esc)" class="w-6 h-6 rounded hover:bg-slate-800 text-slate-400 hover:text-white flex items-center justify-center text-sm leading-none transition">&times;</button>
+        </div>
+      </div>
+
+      <!-- Price + % Change Row -->
+      <div class="flex items-baseline justify-between py-1.5 font-mono-tech">
+        <div id="popPrice" class="text-base font-bold text-white">₹113.22</div>
+        <div id="popChange" class="text-xs font-semibold text-emerald-400">+2.82% · +3.11</div>
+      </div>
+
+      <!-- 2-Column Institutional Metrics Table (Exact Image 7 & Image 5 layout) -->
+      <div class="grid grid-cols-2 gap-x-4 gap-y-1 py-1.5 border-y border-slate-800/70 font-mono-tech text-[10.5px]">
+        <div class="flex items-center justify-between">
+          <span class="text-slate-500">RANK</span>
+          <span id="popRank" class="text-slate-200">p99.8 · #1/130</span>
+        </div>
+        <div class="flex items-center justify-between">
+          <span class="text-slate-500">CONV</span>
+          <span id="popConv" class="flex items-center gap-1 text-slate-100 font-semibold">97</span>
+        </div>
+
+        <div class="flex items-center justify-between">
+          <span class="text-slate-500">OI</span>
+          <span id="popOI" class="text-emerald-400">+14.2% · LONG</span>
+        </div>
+        <div class="flex items-center justify-between">
+          <span class="text-slate-500">Δ</span>
+          <span id="popDelta" class="text-slate-200">+1.13L · ▲ VWAP</span>
+        </div>
+
+        <div class="flex items-center justify-between">
+          <span class="text-slate-500">VWAP</span>
+          <span id="popVwap" class="text-slate-200">113.01</span>
+        </div>
+        <div class="flex items-center justify-between">
+          <span class="text-slate-500">OB</span>
+          <span id="popOB" class="text-slate-200">112.75–113.27</span>
+        </div>
+
+        <div class="flex items-center justify-between">
+          <span id="popZLabel" class="text-slate-500">Z/S1</span>
+          <span id="popZS1" class="text-slate-200">113.20 · <span class="text-amber-400">112.70</span></span>
+        </div>
+        <div class="flex items-center justify-between">
+          <span id="popTargetLabel" class="text-slate-500">R1/R2</span>
+          <span id="popTargets" class="text-emerald-400">113.95 · 114.55</span>
+        </div>
+
+        <div class="flex items-center justify-between">
+          <span class="text-slate-500">R:R</span>
+          <span id="popRR" class="text-slate-100 font-semibold">1:2.7</span>
+        </div>
+        <div class="flex items-center justify-between">
+          <span class="text-slate-500">RULE</span>
+          <span id="popRule" class="text-emerald-400 font-bold">PICK · BULLISH #1</span>
+        </div>
+      </div>
+
+      <!-- Intraday Candlestick + Order-Block Chart -->
+      <div class="relative mt-2 rounded bg-[#05090c] border border-slate-800/80 overflow-hidden">
+        <div id="popChartOhlc" class="absolute top-1 left-2 z-10 font-mono-tech text-[9.5px] text-slate-400 pointer-events-none"></div>
+        <canvas id="popCandleCanvas" class="w-full h-[186px] block cursor-crosshair"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <!-- COMPACT NON-PICK SPINE TOOLTIP (Matches Image 4 HDFCBANK below-cut tooltip when hovering middle spine) -->
+  <div id="spineMiniTip" class="fixed z-40 hidden pointer-events-none w-[235px] rounded-md bg-[#080d11]/95 border border-slate-700/80 shadow-2xl p-2 font-mono-tech text-[10px]">
+    <div class="flex items-center justify-between border-b border-slate-800 pb-1 mb-1">
+      <div class="flex items-center gap-1.5">
+        <span id="spineTipDot" class="w-2 h-2 rounded-sm bg-emerald-400"></span>
+        <span id="spineTipSym" class="font-bold text-white">HDFCBANK</span>
+        <span id="spineTipSec" class="text-slate-500 text-[9px]">BANK</span>
+      </div>
+      <span id="spineTipPct" class="font-semibold text-emerald-400">+0.92%</span>
+    </div>
+    <div class="grid grid-cols-2 gap-x-2 gap-y-0.5 text-[9.5px]">
+      <span class="text-slate-500">PRICE</span><span id="spineTipPrice" class="text-right text-slate-200">₹1,688.40</span>
+      <span class="text-slate-500">RANK</span><span id="spineTipRank" class="text-right text-slate-200">#18 / 130</span>
+      <span class="text-slate-500">OI</span><span id="spineTipOI" class="text-right text-slate-300">+4.2% LONG</span>
+      <span class="text-slate-500">GATE</span><span id="spineTipGate" class="text-right text-slate-400">below cut · click to inspect</span>
+    </div>
+  </div>
+
+  <!-- TOP PICKS SHOWCASE MODAL / DRAWER (Recreates Image 7 full IREDA & FORTIS setup cards side-by-side) -->
+  <div id="picksModal" class="fixed inset-0 z-50 hidden bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-6">
+    <div class="w-full max-w-5xl max-h-[92vh] flex flex-col rounded-xl bg-[#060a0e] border border-slate-800 shadow-2xl overflow-hidden">
+      <div class="px-4 py-3 border-b border-slate-800/80 flex items-center justify-between bg-[#070c10]">
+        <div class="flex items-center gap-2.5">
+          <span class="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#22f09a]"></span>
+          <h2 class="font-mono-tech text-sm font-bold tracking-wider text-white">TOP ORDER-BLOCK PICKS — LIVE EXECUTION SETUPS</h2>
+        </div>
+        <button id="btnClosePicks" class="px-2.5 py-1 rounded bg-slate-800/80 hover:bg-slate-700 text-xs font-mono-tech text-slate-300 transition">CLOSE [ESC]</button>
+      </div>
+      <div id="picksCardsGrid" class="p-4 overflow-y-auto grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <!-- Populated dynamically with Top Bullish (#1-#3) & Top Bearish (#1-#3) Full Candlestick Cards -->
+      </div>
+    </div>
+  </div>
+
+  <!-- QUICK SEARCH MODAL (⌘K) -->
+  <div id="searchModal" class="fixed inset-0 z-50 hidden bg-black/75 backdrop-blur-sm flex items-start justify-center pt-16 px-4">
+    <div class="w-full max-w-lg rounded-xl bg-[#080d12] border border-slate-700/80 shadow-2xl overflow-hidden">
+      <div class="flex items-center gap-2.5 px-3.5 py-2.5 border-b border-slate-800">
+        <svg class="w-4 h-4 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="11" cy="11" r="7"/>
+          <path d="m20 20-3.5-3.5"/>
+        </svg>
+        <input id="searchInput" type="text" autocomplete="off" placeholder="Search 210 NSE F&O stocks or sectors (e.g. IREDA, FORTIS, PHARMA)..." class="w-full bg-transparent text-sm text-white placeholder-slate-500 focus:outline-none font-mono-tech" />
+        <button id="btnCloseSearch" class="text-xs font-mono-tech text-slate-500 hover:text-slate-200 px-1.5 py-0.5 rounded border border-slate-800">ESC</button>
+      </div>
+      <div id="searchResults" class="max-h-80 overflow-y-auto divide-y divide-slate-800/60"></div>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * =========================================================================
+     * ORDER-BLOCK.COM QUANTITATIVE FLOW TERMINAL — COMPLETE ENGINE
+     * =========================================================================
+     * Architecture:
+     * 1. Deterministic PRNG & Realistic 210-Stock NSE F&O Dataset (130 Bullish / 80 Bearish)
+     * 2. Non-linear Y-Axis mapping matching the exact screenshot scale (+5% down to -3%)
+     * 3. Offscreen-cached high-density pixelated heatmap + real-time 60fps Canvas Flow Engine
+     * 4. Dynamic DOM-anchored Bezier Fiber-Optic Connectors into 4-Column Tiered Cards
+     * 5. Per-Card Volume Profile / Order-Book Footprint Canvases
+     * 6. Interactive Candlestick + Order-Block Popover & Top Picks Showcase Drawer
+     */
+
+    (function () {
+      'use strict';
+
+      // -----------------------------------------------------------------------
+      // 1. SEEDED RANDOM GENERATOR (Consistent, gorgeous initial layout)
+      // -----------------------------------------------------------------------
+      let rngSeed = 421987;
+      function rand() {
+        rngSeed = (rngSeed * 1664525 + 1013904223) % 4294967296;
+        return rngSeed / 4294967296;
+      }
+      function randRange(min, max) {
+        return min + rand() * (max - min);
+      }
+      function clamp(val, min, max) {
+        return Math.max(min, Math.min(max, val));
+      }
+
+      // -----------------------------------------------------------------------
+      // 2. SECTORS DATA (Exact match to Image 8)
+      // -----------------------------------------------------------------------
+      const SECTORS = [
+        // Bullish sectors (14)
+        { name: 'REALTY',    pct:  1.12, bullRatio: 0.92, side: 'bull' },
+        { name: 'CAP GOODS', pct:  0.77, bullRatio: 0.80, side: 'bull' },
+        { name: 'AUTO',      pct:  0.73, bullRatio: 0.78, side: 'bull' },
+        { name: 'CEMENT',    pct:  0.59, bullRatio: 0.72, side: 'bull' },
+        { name: 'POWER',     pct:  0.57, bullRatio: 0.70, side: 'bull' },
+        { name: 'CONSUMER',  pct:  0.55, bullRatio: 0.74, side: 'bull' },
+        { name: 'NBFC',      pct:  0.50, bullRatio: 0.68, side: 'bull' },
+        { name: 'BANK',      pct:  0.49, bullRatio: 0.64, side: 'bull' },
+        { name: 'PSU BANK',  pct:  0.44, bullRatio: 0.82, side: 'bull' },
+        { name: 'DEFENCE',   pct:  0.23, bullRatio: 0.62, side: 'bull' },
+        { name: 'METAL',     pct:  0.22, bullRatio: 0.58, side: 'bull' },
+        { name: 'CHEM',      pct:  0.20, bullRatio: 0.56, side: 'bull' },
+        { name: 'FMCG',      pct:  0.20, bullRatio: 0.55, side: 'bull' },
+        { name: 'IT',        pct:  0.06, bullRatio: 0.50, side: 'bull' },
+        // Bearish sectors (7)
+        { name: 'INSURANCE', pct: -0.15, bullRatio: 0.35, side: 'bear' },
+        { name: 'OIL & GAS', pct: -0.26, bullRatio: 0.30, side: 'bear' },
+        { name: 'CAP MKTS',  pct: -0.28, bullRatio: 0.28, side: 'bear' },
+        { name: 'TELECOM',   pct: -0.32, bullRatio: 0.25, side: 'bear' },
+        { name: 'LOGISTICS', pct: -0.44, bullRatio: 0.22, side: 'bear' },
+        { name: 'NEW-AGE',   pct: -0.58, bullRatio: 0.16, side: 'bear' },
+        { name: 'PHARMA',    pct: -0.68, bullRatio: 0.18, side: 'bear' }
+      ];
+
+      // -----------------------------------------------------------------------
+      // 3. TOP 20 BULLISH & TOP 20 BEARISH STOCKS (Exact names, prices, ranks!)
+      // -----------------------------------------------------------------------
+      const TOP_BULL_SPECS = [
+        // Col 4: Top 3 Picks
+        { rank: 1,  col: 4, sym: 'IREDA',      badge: 'IR', sector: 'NBFC',      pct: 2.82, price: 113.22,  conv: 97, vwap: 113.01, ob: [112.75, 113.27], z: 113.20, s1: 112.70, r1: 113.95, r2: 114.55, rr: '1:2.7', oi: '+14.2%', delta: '+1.13L' },
+        { rank: 2,  col: 4, sym: 'MAHABANK',   badge: 'BO', sector: 'PSU BANK',  pct: 3.03, price: 84.88,   conv: 95, vwap: 84.12,  ob: [84.30, 84.95],   z: 84.70,  s1: 83.95,  r1: 85.80,  r2: 86.50,  rr: '1:2.5', oi: '+11.8%', delta: '+94.2K' },
+        { rank: 3,  col: 4, sym: 'BLUESTARCO', badge: 'BL', sector: 'CONSUMER',  pct: 2.62, price: 1565.00, conv: 93, vwap: 1551.4, ob: [1554.0, 1567.0], z: 1562.0, s1: 1548.0, r1: 1584.0, r2: 1598.0, rr: '1:2.4', oi: '+9.6%',  delta: '+61.4K' },
+        // Col 3: Ranks 04-07
+        { rank: 4,  col: 3, sym: 'AXISBANK',   sector: 'BANK',      pct: 3.03, price: 1222.40, conv: 89 },
+        { rank: 5,  col: 3, sym: 'ADANIPOWER', sector: 'POWER',     pct: 1.64, price: 202.75,  conv: 87 },
+        { rank: 6,  col: 3, sym: 'JUBLFOOD',   sector: 'CONSUMER',  pct: 1.18, price: 484.55,  conv: 85 },
+        { rank: 7,  col: 3, sym: 'SUPREMEIND', sector: 'CAP GOODS', pct: 3.38, price: 3550.00, conv: 84 },
+        // Col 2: Ranks 08-12
+        { rank: 8,  col: 2, sym: 'PERSISTENT', sector: 'IT',        pct: 1.80, price: 5420.15, conv: 82 },
+        { rank: 9,  col: 2, sym: 'INOXWIND',   sector: 'POWER',     pct: 2.27, price: 196.40,  conv: 81 },
+        { rank: 10, col: 2, sym: 'ASIANPAINT', sector: 'CONSUMER',  pct: 2.14, price: 2498.60, conv: 79 },
+        { rank: 11, col: 2, sym: 'BANDHANBNK', sector: 'BANK',      pct: 2.62, price: 168.90,  conv: 78 },
+        { rank: 12, col: 2, sym: 'CIPLA',      sector: 'PHARMA',    pct: 0.05, price: 1482.30, conv: 76 },
+        // Col 1: Ranks 13-20
+        { rank: 13, col: 1, sym: 'IEX',        sector: 'POWER',     pct: 1.35, price: 184.20,  conv: 74 },
+        { rank: 14, col: 1, sym: 'M&M',        sector: 'AUTO',      pct: 1.75, price: 2945.80, conv: 73 },
+        { rank: 15, col: 1, sym: 'KAYNES',     sector: 'CAP GOODS', pct: 4.00, price: 4812.00, conv: 72 },
+        { rank: 16, col: 1, sym: 'TECHM',      sector: 'IT',        pct: 0.32, price: 1612.45, conv: 71 },
+        { rank: 17, col: 1, sym: 'HYUNDAI',    sector: 'AUTO',      pct: 2.64, price: 1894.10, conv: 70 },
+        { rank: 18, col: 1, sym: 'HDFCBANK',   sector: 'BANK',      pct: 0.92, price: 1712.50, conv: 69 },
+        { rank: 19, col: 1, sym: 'DIXON',      sector: 'CONSUMER',  pct: 0.68, price: 14920.0, conv: 68 },
+        { rank: 20, col: 1, sym: 'TVSMOTOR',   sector: 'AUTO',      pct: 1.62, price: 2518.75, conv: 67 }
+      ];
+
+      const TOP_BEAR_SPECS = [
+        // Col 4: Top 3 Bearish Picks (Displayed top-to-bottom as 03, 02, 01 matching Image 8!)
+        { rank: 3,  col: 4, sym: 'FEDERALBNK', badge: 'FE', sector: 'BANK',      pct: -2.28, price: 322.00,  conv: 92, vwap: 326.15, ob: [323.50, 325.40], z: 323.80, s1: 318.90, r1: 325.90, r2: 316.20, rr: '1:2.5', oi: '+10.4%', delta: '-68.5K' },
+        { rank: 2,  col: 4, sym: 'PAYTM',      badge: 'PA', sector: 'NEW-AGE',   pct: -3.54, price: 1674.00, conv: 95, vwap: 1702.8, ob: [1682.0, 1694.5], z: 1684.5, s1: 1656.0, r1: 1698.0, r2: 1640.0, rr: '1:2.6', oi: '+13.1%', delta: '-92.8K' },
+        { rank: 1,  col: 4, sym: 'FORTIS',     badge: 'FO', sector: 'PHARMA',    pct: -4.50, price: 837.85,  conv: 97, vwap: 847.14, ob: [840.95, 843.95], z: 839.85, s1: 832.00, r1: 844.40, r2: 827.10, rr: '1:2.8', oi: '+16.4%', delta: '-1.24L' },
+        // Col 3: Ranks 07 down to 04
+        { rank: 7,  col: 3, sym: 'MCX',        sector: 'CAP MKTS',  pct: -3.00, price: 3324.90, conv: 84 },
+        { rank: 6,  col: 3, sym: 'TMPV',       sector: 'AUTO',      pct: -1.54, price: 290.45,  conv: 86 },
+        { rank: 5,  col: 3, sym: 'POLICYBZR',  sector: 'NEW-AGE',   pct: -3.41, price: 1166.00, conv: 88 },
+        { rank: 4,  col: 3, sym: 'MAXHEALTH',  sector: 'PHARMA',    pct: -3.06, price: 1014.00, conv: 90 },
+        // Col 2: Ranks 12 down to 08
+        { rank: 12, col: 2, sym: 'PNBHOUSING', sector: 'NBFC',      pct:  0.04, price: 912.40,  conv: 74 },
+        { rank: 11, col: 2, sym: 'ABB',        sector: 'CAP GOODS', pct: -1.07, price: 6180.00, conv: 76 },
+        { rank: 10, col: 2, sym: 'ICICIBANK',  sector: 'BANK',      pct: -0.58, price: 1284.20, conv: 78 },
+        { rank: 9,  col: 2, sym: 'TRENT',      sector: 'CONSUMER',  pct: -1.14, price: 5890.50, conv: 80 },
+        { rank: 8,  col: 2, sym: 'LAURUSLABS', sector: 'PHARMA',    pct: -0.95, price: 548.30,  conv: 82 },
+        // Col 1: Ranks 20 down to 13
+        { rank: 20, col: 1, sym: 'MANKIND',    sector: 'PHARMA',    pct: -1.00, price: 2741.80, conv: 66 },
+        { rank: 19, col: 1, sym: 'SAGILITY',   sector: 'IT',        pct: -0.69, price: 44.85,   conv: 67 },
+        { rank: 18, col: 1, sym: 'ETERNAL',    sector: 'NEW-AGE',   pct: -0.15, price: 242.60,  conv: 68 },
+        { rank: 17, col: 1, sym: 'MARICO',     sector: 'FMCG',      pct: -0.67, price: 634.10,  conv: 69 },
+        { rank: 16, col: 1, sym: 'CHOLAFIN',   sector: 'NBFC',      pct: -1.13, price: 1318.90, conv: 70 },
+        { rank: 15, col: 1, sym: 'KOTAKBANK',  sector: 'BANK',      pct: -0.25, price: 1842.35, conv: 71 },
+        { rank: 14, col: 1, sym: 'PRESTIGE',   sector: 'REALTY',    pct:  0.19, price: 1546.00, conv: 72 },
+        { rank: 13, col: 1, sym: 'GLENMARK',   sector: 'PHARMA',    pct: -2.07, price: 1468.25, conv: 73 }
+      ];
+
+      // Additional 170 authentic NSE F&O symbols to reach exact 210 total (130 Bullish, 80 Bearish)
+      const EXTRA_SYMBOLS = [
+        'RELIANCE','TCS','INFY','SBIN','LT','BAJFINANCE','SUNPHARMA','ITC','BHARTIARTL','HINDUNILVR',
+        'NTPC','ONGC','POWERGRID','TITAN','ULTRACEMCO','ADANIENT','ADANIPORTS','WIPRO','HCLTECH','JSWSTEEL',
+        'TATASTEEL','COALINDIA','GRASIM','BAJAJFINSV','NESTLEIND','EICHERMOT','BPCL','BRITANNIA','DIVISLAB','DRREDDY',
+        'HEROMOTOCO','INDUSINDBK','SBILIFE','HDFCLIFE','APOLLOHOSP','LTIM','TATACONSUM','SHRIRAMFIN','BEL','HAL',
+        'DLF','GODREJPROP','OBEROIRLTY','LODHA','PHOENIXLTD','BRIGADE','SOBHA','NCC','BHEL','SIEMENS',
+        'CUMMINSIND','CGPOWER','THERMAX','POLYCAB','KEI','ASTRAL','HAVELLS','VOLTAS','CROMPTON','WHIRLPOOL',
+        'BAJAJ-AUTO','MARUTI','ASHOKLEY','BHARATFORG','MOTHERSON','BOSCHLTD','EXIDEIND','AMARAJABAT','MRF','APOLLOTYRE',
+        'SHREECEM','AMBUJACEM','ACC','DALBHARAT','JKCEMENT','RAMCOCEM','TATAPOWER','JSWENERGY','NHPC','SJVN',
+        'PFC','RECLTD','CHOLAHLDNG','MUTHOOTFIN','MANAPPURAM','LICHSGFIN','CANFINHOME','ABCAPITAL','MFSL','M&MFIN',
+        'SBICARD','BAJAJHLDNG','PEL','BANKBARODA','PNB','CANBK','UNIONBANK','INDIANB','IDFCFIRSTB','AUBANK',
+        'RBLBANK','INDIGO','CONCOR','DELHIVERY','GMRINFRA','IRCTC','TITAGARH','RVNL','IRFC','MAZDOCK',
+        'COCHINSHIP','BDL','SOLARINDS','HINDALCO','VEDL','NMDC','SAIL','JINDALSTEL','NATIONALUM','HINDCOPPER',
+        'PIDILITIND','SRF','PIIND','UPL','DEEPAKNTR','NAVINFLUOR','AARTIIND','TATACHEM','GNFC','CHAMBLFERT',
+        'DABUR','GODREJCP','COLPAL','UNITDSPR','UBL','RADICO','TATACOMM','IDEA','INDUSTOWER','MPHASIS',
+        'COFORGE','LTTS','KPITTECH','TATAELXSI','OFSS','CYIENT','BSOFT','SONACOMS','ANGELONE','CDSL',
+        'BSE','MOTILALOFS','NUVAMA','NYKAA','SWIGGY','DMART','PAGEIND','BATAINDIA','KALYANKJIL','BIOCON',
+        'AUROPHARMA','LUPIN','ALKEM','TORNTPHARM','SYNGENE','GRANULES','IPCALAB','LALPATHLAB','METROPOLIS','IOC',
+        'HINDPETRO','GAIL','IGL','MGL','PETRONET','GUJGASLTD','ATGL','ICICIGI','ICICIPRULI','STARHEALTH',
+        'PGEL','HUDCO','NBCC','HFCL','CAMS'
+      ];
+
+      // Build unified 210-stock universe
+      const ALL_STOCKS = [];
+      let stockIdCounter = 1;
+
+      function createTrajectory(endPct, side) {
+        const steps = 60; // 09:15 to 15:30
+        const pts = [0];
+        const drift = endPct / steps;
+        const vol = Math.max(0.08, Math.abs(endPct) * 0.14 + 0.09);
+        let cur = 0;
+        // Generate organic intraday trend with momentum bursts & pullbacks
+        const wavePhase = randRange(0, Math.PI * 2);
+        const waveAmp = Math.abs(endPct) * randRange(0.08, 0.25);
+        for (let i = 1; i <= steps; i++) {
+          const t = i / steps;
+          const targetCurve = endPct * Math.pow(t, randRange(0.75, 1.25)) + Math.sin(t * Math.PI * 2.3 + wavePhase) * waveAmp * Math.sin(t * Math.PI);
+          cur = cur * 0.62 + targetCurve * 0.38 + (rand() - 0.5) * vol;
+          // Keep mostly on its side in late session
+          if (t > 0.72) {
+            cur = cur * (1 - (t - 0.72) * 2.2) + endPct * ((t - 0.72) * 2.2);
+          }
+          pts.push(cur);
+        }
+        pts[steps] = endPct;
+        return pts;
+      }
+
+      function createVolumeProfile(side) {
+        // 22 horizontal price-level bins for card Order-Book footprint
+        const bins = [];
+        const pocIdx = side === 'bull' ? Math.floor(randRange(10, 16)) : Math.floor(randRange(5, 12));
+        for (let i = 0; i < 22; i++) {
+          const dist = Math.abs(i - pocIdx);
+          const bell = Math.exp(-(dist * dist) / 22);
+          const dominant = clamp(bell * randRange(0.55, 1.0) + randRange(0.05, 0.22), 0.08, 1.0);
+          const opposing = clamp((1 - bell * 0.4) * randRange(0.05, 0.28), 0.03, 0.38);
+          bins.push({
+            bid: side === 'bull' ? dominant : opposing,
+            ask: side === 'bear' ? dominant : opposing,
+            isOB: Math.abs(i - pocIdx) <= 2
+          });
+        }
+        return { bins, pocIdx, priceRatio: clamp((pocIdx + (side === 'bull' ? -2.2 : 2.2)) / 22, 0.18, 0.84) };
+      }
+
+      function createCandles(price, pct, side) {
+        const count = 46;
+        const openPrice = price / (1 + pct / 100);
+        const traj = createTrajectory(pct, side);
+        const candles = [];
+        let prevClose = openPrice;
+        let cumPV = 0;
+        let cumV = 0;
+
+        for (let i = 0; i < count; i++) {
+          const idx = Math.min(traj.length - 1, Math.round((i / (count - 1)) * (traj.length - 1)));
+          const targetClose = openPrice * (1 + traj[idx] / 100);
+          const o = prevClose;
+          const c = i === count - 1 ? price : targetClose;
+          const body = Math.abs(c - o);
+          const spread = Math.max(price * 0.0014, body * randRange(0.4, 1.35));
+          const h = Math.max(o, c) + rand() * spread;
+          const l = Math.min(o, c) - rand() * spread;
+          const vol = randRange(15000, 95000) * (1 + Math.abs(c - o) / (price * 0.003));
+          cumPV += ((h + l + c) / 3) * vol;
+          cumV += vol;
+          candles.push({
+            o, h, l, c,
+            vwap: cumPV / cumV,
+            vol
+          });
+          prevClose = c;
+        }
+        return candles;
+      }
+
+      function buildStockObject(spec, side, isTop20) {
+        const price = spec.price || Number(randRange(120, 3800).toFixed(2));
+        const pct = spec.pct;
+        const absChg = price - price / (1 + pct / 100);
+        const vwap = spec.vwap || Number((price * (1 - (side === 'bull' ? 0.004 : -0.006))).toFixed(2));
+        const obLow = spec.ob ? spec.ob[0] : Number((price * (side === 'bull' ? 0.995 : 1.002)).toFixed(2));
+        const obHigh = spec.ob ? spec.ob[1] : Number((price * (side === 'bull' ? 1.001 : 1.008)).toFixed(2));
+        const z = spec.z || Number(((obLow + obHigh) / 2).toFixed(2));
+        const s1 = spec.s1 || Number((price * (side === 'bull' ? 0.993 : 0.991)).toFixed(2));
+        const r1 = spec.r1 || Number((price * (side === 'bull' ? 1.008 : 1.007)).toFixed(2));
+        const r2 = spec.r2 || Number((price * (side === 'bull' ? 1.015 : 0.985)).toFixed(2));
+        const conv = spec.conv || Math.round(randRange(42, 74));
+
+        const s2 = Number((s1 - Math.abs(price - s1) * 1.45).toFixed(2));
+        const s3 = Number((s2 - Math.abs(price - s1) * 1.55).toFixed(2));
+        const s4 = Number((s3 - Math.abs(price - s1) * 1.75).toFixed(2));
+        const r3 = Number((r1 + Math.abs(r1 - price) * 1.85).toFixed(2));
+        const r4 = Number((r3 + Math.abs(r1 - price) * 1.65).toFixed(2));
+
+        const rankNum = spec.rank || 99;
+        let ruleText = 'BELOW CUT · NO SIGNAL';
+        if (isTop20 && rankNum <= 3) {
+          ruleText = `PICK · ${side === 'bull' ? 'BULLISH' : 'BEARISH'} #${rankNum}`;
+        } else if (isTop20) {
+          ruleText = 'WATCH · TOP 20 FLOW';
+        }
+
+        const oiVal = spec.oi || `${(side === 'bull' ? '+' : '+')}${randRange(1.8, 12.4).toFixed(1)}%`;
+        const oiTag = side === 'bull' ? 'LONG BUILD-UP' : 'SHORT BUILD-UP';
+
+        return {
+          id: stockIdCounter++,
+          sym: spec.sym,
+          badge: spec.badge || spec.sym.slice(0, 2),
+          sector: spec.sector,
+          side,
+          isTop20,
+          rank: rankNum,
+          col: spec.col || 0,
+          price,
+          basePrice: price,
+          pct,
+          basePct: pct,
+          absChg,
+          conv,
+          vwap,
+          ob: [obLow, obHigh],
+          z,
+          s1, s2, s3, s4,
+          r1, r2, r3, r4,
+          rr: spec.rr || `1:${randRange(1.8, 2.9).toFixed(1)}`,
+          oi: `${oiVal} · ${oiTag}`,
+          oiShort: `${oiVal} · ${side === 'bull' ? 'LONG' : 'SHORT'}`,
+          delta: spec.delta || `${side === 'bull' ? '+' : '-'}${randRange(14, 98).toFixed(1)}K`,
+          rule: ruleText,
+          trajectory: createTrajectory(pct, side),
+          profile: createVolumeProfile(side),
+          candles: createCandles(price, pct, side),
+          spineY: 0,
+          spineStrength: clamp(Math.abs(pct) / 4.2 + (isTop20 ? 0.32 : 0.08) + randRange(0, 0.2), 0.1, 1.0)
+        };
+      }
+
+      // Add Top 20 Bullish
+      TOP_BULL_SPECS.forEach(spec => ALL_STOCKS.push(buildStockObject(spec, 'bull', true)));
+      // Add Top 20 Bearish
+      TOP_BEAR_SPECS.forEach(spec => ALL_STOCKS.push(buildStockObject(spec, 'bear', true)));
+
+      // Add remaining 110 Bullish + 60 Bearish = 170 extra stocks (Total = 210: 130 Bullish, 80 Bearish)
+      const bullSectors = SECTORS.filter(s => s.side === 'bull');
+      const bearSectors = SECTORS.filter(s => s.side === 'bear');
+
+      for (let i = 0; i < 170; i++) {
+        const sym = EXTRA_SYMBOLS[i % EXTRA_SYMBOLS.length] + (i >= EXTRA_SYMBOLS.length ? 'X' : '');
+        const isBull = i < 110;
+        const side = isBull ? 'bull' : 'bear';
+        const secPool = isBull ? bullSectors : bearSectors;
+        const sector = secPool[Math.floor(rand() * secPool.length)].name;
+        const pct = isBull
+          ? Number(Math.pow(rand(), 1.55) * 2.85 + 0.04).toFixed(2) * 1
+          : -Number(Math.pow(rand(), 1.55) * 2.75 + 0.04).toFixed(2) * 1;
+        const rank = isBull ? 21 + i : 21 + (i - 110);
+        ALL_STOCKS.push(buildStockObject({ sym, sector, pct, rank }, side, false));
+      }
+
+      // Sort Bullish & Bearish stocks for the Central Ranking Spine
+      const BULL_STOCKS = ALL_STOCKS.filter(s => s.side === 'bull').sort((a, b) => a.rank - b.rank);
+      const BEAR_STOCKS = ALL_STOCKS.filter(s => s.side === 'bear').sort((a, b) => a.rank - b.rank);
+
+      // Assign percentile ranks
+      BULL_STOCKS.forEach((s, idx) => {
+        s.spineRank = idx + 1;
+        s.percentile = (100 - (idx / BULL_STOCKS.length) * 50).toFixed(1);
+      });
+      BEAR_STOCKS.forEach((s, idx) => {
+        s.spineRank = idx + 1;
+        s.percentile = ((idx / BEAR_STOCKS.length) * 45 + 0.2).toFixed(1);
+      });
+
+      // -----------------------------------------------------------------------
+      // 4. GLOBAL INTERACTION STATE
+      // -----------------------------------------------------------------------
+      const state = {
+        live: true,
+        hoveredStock: null,
+        pinnedStock: null,
+        selectedSector: null,
+        hoveredSector: null,
+        spineHoverStock: null,
+        mousePos: { x: 0, y: 0 },
+        animTime: 0,
+        lastTickTs: 0,
+        cardAnchors: new Map(), // sym -> { x, y, el }
+        heatmapDirty: true,
+        layout: {
+          w: 0, h: 0,
+          flowLeft: 0,
+          spineX: 0,
+          spineWidth: 0,
+          zeroY: 0,
+          topY: 0,
+          bottomY: 0,
+          bullBox: { top: 0, bottom: 0 },
+          bearBox: { top: 0, bottom: 0 }
+        }
+      };
+
+      // Pre-generate animated flow particles along trajectories & bezier fibers
+      const FLOW_PARTICLES = [];
+      for (let i = 0; i < 65; i++) {
+        const pool = i < 38 ? BULL_STOCKS : BEAR_STOCKS;
+        const stock = pool[Math.floor(rand() * Math.min(35, pool.length))];
+        FLOW_PARTICLES.push({
+          stock,
+          t: rand(),
+          speed: randRange(0.08, 0.22),
+          size: randRange(1.4, 2.5)
+        });
+      }
+
+      const FIBER_PARTICLES = [];
+      ALL_STOCKS.filter(s => s.isTop20).forEach(stock => {
+        for (let k = 0; k < 2; k++) {
+          FIBER_PARTICLES.push({
+            stock,
+            t: rand(),
+            speed: randRange(0.18, 0.36),
+            size: stock.rank <= 3 ? 2.4 : 1.7
+          });
+        }
+      });
+
+      // -----------------------------------------------------------------------
+      // 5. NON-LINEAR Y-AXIS SCALE (Matches +5, +3, +2, +1, +0.5, +0.2, 0, -0.2... -3)
+      // -----------------------------------------------------------------------
+      function pctToNormY(pct) {
+        // Maps % return to [-1, +1] where +1 is top (+5%), 0 is midline, -1 is bottom (-3.8%)
+        const sign = pct >= 0 ? 1 : -1;
+        const mag = Math.abs(pct);
+        const maxRange = pct >= 0 ? 5.2 : 3.8;
+        // Soft power curve gives generous spacing around 0..1% just like Order-Block.com
+        const shaped = Math.pow(clamp(mag / maxRange, 0, 1), 0.56);
+        return sign * shaped;
+      }
+
+      function pctToCanvasY(pct) {
+        const L = state.layout;
+        const norm = pctToNormY(pct);
+        if (norm >= 0) {
+          return L.zeroY - norm * (L.zeroY - L.topY);
+        } else {
+          return L.zeroY - norm * (L.bottomY - L.zeroY);
+        }
+      }
+
+      // -----------------------------------------------------------------------
+      // 6. DOM CONSTRUCTION: SECTOR CARDS & 4-COLUMN ASYMMETRIC STOCK CARDS
+      // -----------------------------------------------------------------------
+      function renderSectorOverlay() {
+        const bullWrap = document.getElementById('bullSectorsContainer');
+        const bearWrap = document.getElementById('bearSectorsContainer');
+        bullWrap.innerHTML = '';
+        bearWrap.innerHTML = '';
+
+        SECTORS.forEach(sec => {
+          const isBull = sec.side === 'bull';
+          const pill = document.createElement('div');
+          pill.className = 'sector-pill px-1.5 py-[2.5px] font-mono-tech';
+          pill.dataset.sector = sec.name;
+
+          // Build 11-segment breadth mini bar
+          const totalSegs = 11;
+          const greenCount = Math.round(sec.bullRatio * totalSegs);
+          let segHTML = '';
+          for (let i = 0; i < totalSegs; i++) {
+            const cls = i < greenCount
+              ? 'bg-[#19c97d]/85'
+              : 'bg-[#d93050]/70';
+            segHTML += `<span class="h-[3.5px] flex-1 rounded-[1px] ${cls}"></span>`;
+          }
+
+          pill.innerHTML = `
+            <div class="flex items-center justify-between text-[8.5px] leading-tight">
+              <span class="text-slate-300 font-medium tracking-tight truncate">${sec.name}</span>
+              <span class="${isBull ? 'text-[#22f09a]' : 'text-[#ff4c6b]'} font-semibold ml-1">${sec.pct > 0 ? '+' : ''}${sec.pct.toFixed(2)}%</span>
+            </div>
+            <div class="flex items-center gap-[1.5px] mt-[2px]">${segHTML}</div>
+          `;
+
+          pill.addEventListener('mouseenter', () => {
+            state.hoveredSector = sec.name;
+            updateCardDimming();
+          });
+          pill.addEventListener('mouseleave', () => {
+            state.hoveredSector = null;
+            updateCardDimming();
+          });
+          pill.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (state.selectedSector === sec.name) {
+              clearFilters();
+            } else {
+              state.selectedSector = sec.name;
+              updateFilterUI();
+              updateCardDimming();
+            }
+          });
+
+          (isBull ? bullWrap : bearWrap).appendChild(pill);
+        });
+      }
+
+      // Draw crisp Order-Book Volume Profile inside each stock card canvas
+      function drawCardProfile(canvas, stock) {
+        const rect = canvas.getBoundingClientRect();
+        if (rect.width < 10 || rect.height < 10) return;
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.round(rect.width * dpr);
+        canvas.height = Math.round(rect.height * dpr);
+        const ctx = canvas.getContext('2d');
+        ctx.scale(dpr, dpr);
+
+        const w = rect.width;
+        const h = rect.height;
+        const isBull = stock.side === 'bull';
+        const bins = stock.profile.bins;
+        const rowH = h / bins.length;
+        const padTop = stock.col === 4 ? h * 0.22 : h * 0.26;
+        const usableH = h - padTop - 2;
+        const stepH = usableH / bins.length;
+
+        ctx.clearRect(0, 0, w, h);
+
+        // Draw subtle OB highlight horizontal band
+        const pocY = padTop + stock.profile.pocIdx * stepH;
+        const bandH = stepH * 5;
+        ctx.fillStyle = isBull ? 'rgba(34, 240, 154, 0.08)' : 'rgba(255, 59, 92, 0.08)';
+        ctx.fillRect(0, pocY - bandH * 0.5, w, bandH);
+
+        // Hatched micro-stripes inside Order Block band
+        ctx.strokeStyle = isBull ? 'rgba(34, 240, 154, 0.14)' : 'rgba(255, 59, 92, 0.14)';
+        ctx.lineWidth = 0.7;
+        ctx.beginPath();
+        for (let hx = -20; hx < w + 20; hx += 7) {
+          ctx.moveTo(hx, pocY - bandH * 0.45);
+          ctx.lineTo(hx + 8, pocY + bandH * 0.45);
+        }
+        ctx.stroke();
+
+        // Draw horizontal footprint volume bars (bid from left, ask from right)
+        bins.forEach((b, i) => {
+          const y = padTop + i * stepH;
+          const barH = Math.max(1.2, stepH - 1.2);
+          const jitter = Math.sin(state.animTime * 2 + i * 0.7 + stock.id) * 0.03;
+
+          if (isBull) {
+            // Dominant emerald green bid bars extending from left
+            const bw = clamp(b.bid + jitter, 0.05, 0.98) * (w * 0.86);
+            ctx.fillStyle = b.isOB ? 'rgba(42, 245, 162, 0.78)' : 'rgba(20, 175, 112, 0.36)';
+            ctx.fillRect(2, y, bw, barH);
+
+            // Opposing ask bars on far right
+            const aw = clamp(b.ask, 0.02, 0.3) * (w * 0.42);
+            ctx.fillStyle = 'rgba(235, 56, 88, 0.32)';
+            ctx.fillRect(w - aw - 2, y, aw, barH);
+          } else {
+            // Dominant crimson red ask bars extending from right
+            const aw = clamp(b.ask + jitter, 0.05, 0.98) * (w * 0.86);
+            ctx.fillStyle = b.isOB ? 'rgba(255, 76, 108, 0.78)' : 'rgba(205, 42, 74, 0.38)';
+            ctx.fillRect(w - aw - 2, y, aw, barH);
+
+            // Opposing bid bars on far left
+            const bw = clamp(b.bid, 0.02, 0.3) * (w * 0.42);
+            ctx.fillStyle = 'rgba(24, 195, 125, 0.30)';
+            ctx.fillRect(2, y, bw, barH);
+          }
+        });
+
+        // Vertical Order-Block intensity tick marker inside POC
+        ctx.fillStyle = isBull ? 'rgba(220, 255, 240, 0.85)' : 'rgba(255, 220, 228, 0.85)';
+        const markerX = isBull ? w * 0.16 : w * 0.84;
+        ctx.fillRect(markerX, pocY - bandH * 0.35, 1.8, bandH * 0.7);
+
+        // Dashed current price horizontal line
+        const priceY = padTop + stock.profile.priceRatio * usableH;
+        ctx.save();
+        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = 'rgba(226, 232, 240, 0.55)';
+        ctx.lineWidth = 0.85;
+        ctx.beginPath();
+        ctx.moveTo(0, priceY);
+        ctx.lineTo(w, priceY);
+        ctx.stroke();
+        ctx.restore();
+
+        // Subtle right-edge glow strip on Top 3 cards
+        if (stock.col === 4) {
+          ctx.fillStyle = isBull ? '#22f09a' : '#ff3b5c';
+          ctx.fillRect(w - 2.5, pocY - bandH * 0.65, 2.5, bandH * 1.3);
+        }
+      }
+
+      function buildStockCard(stock) {
+        const isBull = stock.side === 'bull';
+        const isTop3 = stock.col === 4;
+        const showPriceTag = stock.col >= 3;
+        const rankStr = String(stock.rank).padStart(2, '0');
+
+        const card = document.createElement('div');
+        card.className = `ob-card ${isBull ? 'ob-card-bull' : 'ob-card-bear'} ${isTop3 ? 'corner-brackets-bull' : ''} flex-1 min-h-0 flex flex-col justify-between`;
+        card.dataset.sym = stock.sym;
+        card.dataset.sector = stock.sector;
+
+        // Top 3 Rank #1 gets slightly taller flex weight (just like IREDA & FORTIS in Image 8!)
+        if (isTop3 && stock.rank === 1) {
+          card.style.flex = '1.38';
+        } else if (isTop3) {
+          card.style.flex = '1';
+        }
+
+        // 5 Conviction Dots for Top 3
+        const dotsHTML = isTop3
+          ? `<div class="flex items-center gap-[2.5px] mt-0.5">${Array.from({ length: 5 }, (_, idx) =>
+              `<span class="w-[4px] h-[4px] rounded-full ${idx < Math.round(stock.conv / 20) ? (isBull ? 'bg-[#22f09a]' : 'bg-[#ff3b5c]') : 'bg-slate-700'}"></span>`
+            ).join('')}</div>`
+          : '';
+
+        // Left Badge square for Top 3 (IR, BO, BL, FE, PA, FO)
+        const badgeHTML = isTop3
+          ? `<div class="w-6 h-6 rounded flex items-center justify-center font-mono-tech text-[10px] font-bold shrink-0 border ${
+              isBull
+                ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-300'
+                : 'bg-rose-500/15 border-rose-400/45 text-rose-300'
+            }">${stock.badge}</div>`
+          : '';
+
+        const symSize = stock.col === 4 ? 'text-[12px]' : stock.col === 3 ? 'text-[10.5px]' : stock.col === 2 ? 'text-[9.5px]' : 'text-[8.5px]';
+        const pctSize = stock.col === 4 ? 'text-[10.5px]' : stock.col === 3 ? 'text-[9.5px]' : 'text-[8.5px]';
+
+        const pricePillHTML = showPriceTag
+          ? `<div class="ob-price-pill absolute right-1.5 z-10 px-1.5 py-[1px] rounded-[2px] bg-[#e2e8f0] text-[#040709] font-mono-tech font-bold text-[8.5px] leading-tight shadow" style="top: ${Math.round(30 + stock.profile.priceRatio * 52)}%;">${stock.price.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>`
+          : '';
+
+        card.innerHTML = `
+          <canvas class="ob-profile-canvas absolute inset-0 w-full h-full pointer-events-none"></canvas>
+          <div class="relative z-10 flex items-start justify-between p-1 ${isTop3 ? 'p-1.5' : ''} pointer-events-none">
+            <div class="flex items-start gap-1.5 min-w-0 bg-[#050b0e]/70 px-1 py-0.5 rounded-[3px] backdrop-blur-[2px]">
+              ${badgeHTML}
+              <div class="min-w-0 leading-none">
+                <div class="font-mono-tech font-bold text-white tracking-tight truncate ${symSize}">${stock.sym}</div>
+                <div class="ob-pct-text font-mono-tech font-semibold mt-[2px] ${pctSize} ${stock.pct >= 0 ? 'text-[#22f09a]' : 'text-[#ff4c6b]'}">${stock.pct >= 0 ? '+' : ''}${stock.pct.toFixed(2)}%</div>
+                ${dotsHTML}
+              </div>
+            </div>
+            <span class="font-mono-tech text-[8px] font-bold px-1 py-[1px] rounded-[2px] border shrink-0 ${
+              isBull
+                ? 'bg-emerald-950/85 border-emerald-500/45 text-emerald-300'
+                : 'bg-rose-950/85 border-rose-500/45 text-rose-300'
+            }">${rankStr}</span>
+          </div>
+          ${pricePillHTML}
+        `;
+
+        // Interactive hover & click
+        card.addEventListener('mouseenter', (e) => {
+          state.hoveredStock = stock;
+          card.classList.add('is-active');
+          if (!state.pinnedStock) {
+            showPopover(stock, card.getBoundingClientRect(), false);
+          }
+        });
+        card.addEventListener('mouseleave', () => {
+          if (state.hoveredStock === stock) state.hoveredStock = null;
+          if (state.pinnedStock !== stock) card.classList.remove('is-active');
+          if (!state.pinnedStock) {
+            hidePopover();
+          }
+        });
+        card.addEventListener('click', (e) => {
+          e.stopPropagation();
+          pinStockPopover(stock, card.getBoundingClientRect());
+        });
+
+        stock.cardEl = card;
+        return card;
+      }
+
+      function renderAllStockCards() {
+        const bullCols = [
+          document.getElementById('bullCol1'),
+          document.getElementById('bullCol2'),
+          document.getElementById('bullCol3'),
+          document.getElementById('bullCol4')
+        ];
+        const bearCols = [
+          document.getElementById('bearCol1'),
+          document.getElementById('bearCol2'),
+          document.getElementById('bearCol3'),
+          document.getElementById('bearCol4')
+        ];
+
+        bullCols.forEach(c => c.innerHTML = '');
+        bearCols.forEach(c => c.innerHTML = '');
+
+        // Populate Bullish Top 20 in exact spec order
+        TOP_BULL_SPECS.forEach(spec => {
+          const stock = ALL_STOCKS.find(s => s.sym === spec.sym);
+          if (stock) bullCols[spec.col - 1].appendChild(buildStockCard(stock));
+        });
+
+        // Populate Bearish Top 20 in exact spec order (Col 4 is 03, 02, 01 top-to-bottom)
+        TOP_BEAR_SPECS.forEach(spec => {
+          const stock = ALL_STOCKS.find(s => s.sym === spec.sym);
+          if (stock) bearCols[spec.col - 1].appendChild(buildStockCard(stock));
+        });
+
+        requestAnimationFrame(() => {
+          measureCardAnchors();
+          redrawAllCardProfiles();
+        });
+      }
+
+      function redrawAllCardProfiles() {
+        ALL_STOCKS.forEach(stock => {
+          if (stock.cardEl) {
+            const c = stock.cardEl.querySelector('.ob-profile-canvas');
+            if (c) drawCardProfile(c, stock);
+          }
+        });
+      }
+
+      function measureCardAnchors() {
+        const ws = document.getElementById('workspaceArea');
+        const wsRect = ws.getBoundingClientRect();
+        state.cardAnchors.clear();
+        ALL_STOCKS.forEach(stock => {
+          if (stock.cardEl) {
+            const r = stock.cardEl.getBoundingClientRect();
+            state.cardAnchors.set(stock.sym, {
+              x: r.left - wsRect.left,
+              y: r.top - wsRect.top + r.height * 0.5,
+              rightX: r.right - wsRect.left,
+              topY: r.top - wsRect.top,
+              height: r.height
+            });
+          }
+        });
+      }
+
+      function updateCardDimming() {
+        const filterSec = state.selectedSector || state.hoveredSector;
+        document.querySelectorAll('.ob-card').forEach(el => {
+          if (!filterSec) {
+            el.classList.remove('is-dimmed');
+          } else {
+            el.classList.toggle('is-dimmed', el.dataset.sector !== filterSec);
+          }
+        });
+        document.querySelectorAll('.sector-pill').forEach(el => {
+          const secName = el.dataset.sector;
+          const isSel = state.selectedSector === secName;
+          const secObj = SECTORS.find(s => s.name === secName);
+          el.classList.toggle('is-selected', isSel);
+          el.classList.toggle('is-bull-selected', isSel && secObj.side === 'bull');
+          el.classList.toggle('is-bear-selected', isSel && secObj.side === 'bear');
+        });
+      }
+
+      function updateFilterUI() {
+        const badge = document.getElementById('activeFilterBadge');
+        const txt = document.getElementById('activeFilterText');
+        if (state.selectedSector) {
+          badge.classList.remove('hidden');
+          badge.classList.add('flex');
+          txt.textContent = `SECTOR: ${state.selectedSector}`;
+        } else {
+          badge.classList.add('hidden');
+          badge.classList.remove('flex');
+        }
+      }
+
+      function clearFilters() {
+        state.selectedSector = null;
+        state.hoveredSector = null;
+        unpinPopover();
+        updateFilterUI();
+        updateCardDimming();
+      }
+
+      // -----------------------------------------------------------------------
+      // 7. TOP BEESWARM DISTRIBUTION CANVAS
+      // -----------------------------------------------------------------------
+      const beeswarmCanvas = document.getElementById('beeswarmCanvas');
+      const beeswarmCtx = beeswarmCanvas.getContext('2d');
+      let beeswarmDots = [];
+
+      function layoutBeeswarmDots(w, h) {
+        const padL = w * 0.07;
+        const padR = w * 0.05;
+        const axisY = h * 0.60;
+        const spanW = w - padL - padR;
+        const buckets = new Map();
+        beeswarmDots = [];
+
+        ALL_STOCKS.forEach(stock => {
+          const clampedPct = clamp(stock.pct, -4, 4);
+          const x = padL + ((clampedPct + 4) / 8) * spanW;
+          const bucketKey = `${stock.side}_${Math.round(x / 6)}`;
+          const stackIdx = buckets.get(bucketKey) || 0;
+          buckets.set(bucketKey, stackIdx + 1);
+
+          const dir = stock.side === 'bull' ? -1 : 1;
+          const y = axisY + dir * (4.5 + Math.min(stackIdx, 6) * 4.4);
+          beeswarmDots.push({
+            stock,
+            x,
+            y,
+            r: stock.isTop20 && stock.rank <= 3 ? 3.2 : 2.0,
+            isExtreme: Math.abs(stock.pct) >= 2.6
+          });
+        });
+      }
+
+      function renderBeeswarm() {
+        const rect = beeswarmCanvas.getBoundingClientRect();
+        if (rect.width < 10 || rect.height < 10) return;
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        if (beeswarmCanvas.width !== Math.round(rect.width * dpr) || beeswarmCanvas.height !== Math.round(rect.height * dpr)) {
+          beeswarmCanvas.width = Math.round(rect.width * dpr);
+          beeswarmCanvas.height = Math.round(rect.height * dpr);
+          layoutBeeswarmDots(rect.width, rect.height);
+        }
+
+        const ctx = beeswarmCtx;
+        ctx.save();
+        ctx.scale(dpr, dpr);
+        const w = rect.width;
+        const h = rect.height;
+        const padL = w * 0.07;
+        const padR = w * 0.05;
+        const axisY = h * 0.60;
+        const zeroX = padL + (w - padL - padR) * 0.5;
+
+        ctx.clearRect(0, 0, w, h);
+
+        // Horizontal axis line (-4% to +4%)
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(padL, axisY);
+        ctx.lineTo(w - padR, axisY);
+        ctx.stroke();
+
+        // Axis labels
+        ctx.font = '600 9px "JetBrains Mono", monospace';
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.55)';
+        ctx.fillText('-4%', padL - 22, axisY + 3);
+        ctx.fillText('+4%', w - padR + 4, axisY + 3);
+
+        // Center 0% glowing crosshair
+        const grad0 = ctx.createLinearGradient(0, axisY - 22, 0, axisY + 22);
+        grad0.addColorStop(0, 'rgba(255,255,255,0)');
+        grad0.addColorStop(0.5, 'rgba(255,255,255,0.85)');
+        grad0.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.strokeStyle = grad0;
+        ctx.beginPath();
+        ctx.moveTo(zeroX, axisY - 22);
+        ctx.lineTo(zeroX, axisY + 22);
+        ctx.stroke();
+
+        // Sector marker diamonds (PHARMA -0.68% and REALTY +1.12%)
+        const lagX = padL + ((-0.68 + 4) / 8) * (w - padL - padR);
+        const leadX = padL + ((1.12 + 4) / 8) * (w - padL - padR);
+        [
+          { x: lagX, color: '#ff3b5c' },
+          { x: leadX, color: '#22f09a' }
+        ].forEach(m => {
+          ctx.save();
+          ctx.setLineDash([2, 2]);
+          ctx.strokeStyle = m.color + '88';
+          ctx.beginPath();
+          ctx.moveTo(m.x, 16);
+          ctx.lineTo(m.x, axisY);
+          ctx.stroke();
+          ctx.restore();
+
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.moveTo(m.x, axisY - 4);
+          ctx.lineTo(m.x + 4, axisY);
+          ctx.lineTo(m.x, axisY + 4);
+          ctx.lineTo(m.x - 4, axisY);
+          ctx.closePath();
+          ctx.fill();
+        });
+
+        const activeStock = state.hoveredStock || state.pinnedStock || state.spineHoverStock;
+        const activeSector = state.selectedSector || state.hoveredSector;
+
+        // Draw dots + horizontal motion trails
+        beeswarmDots.forEach(d => {
+          const isBull = d.stock.side === 'bull';
+          const isHighlighted = activeStock === d.stock || (activeSector && d.stock.sector === activeSector);
+          const dimmed = (activeSector && d.stock.sector !== activeSector);
+
+          // Speed/comet glow trail for extreme movers
+          if (d.isExtreme) {
+            const trailLen = isBull ? -22 : 22;
+            const g = ctx.createLinearGradient(d.x, d.y, d.x + trailLen, d.y);
+            g.addColorStop(0, isBull ? 'rgba(34,240,154,0.45)' : 'rgba(255,59,92,0.45)');
+            g.addColorStop(1, 'rgba(0,0,0,0)');
+            ctx.strokeStyle = g;
+            ctx.lineWidth = 2.2;
+            ctx.beginPath();
+            ctx.moveTo(d.x, d.y);
+            ctx.lineTo(d.x + trailLen, d.y);
+            ctx.stroke();
+          }
+
+          ctx.beginPath();
+          const pulse = d.isExtreme ? Math.sin(state.animTime * 3 + d.stock.id) * 0.4 : 0;
+          ctx.arc(d.x, d.y, (isHighlighted ? 4.2 : d.r) + pulse, 0, Math.PI * 2);
+          ctx.fillStyle = isHighlighted
+            ? '#ffffff'
+            : dimmed
+              ? 'rgba(100,116,139,0.22)'
+              : isBull
+                ? 'rgba(34, 240, 154, 0.82)'
+                : 'rgba(255, 68, 100, 0.82)';
+          ctx.fill();
+
+          // Concentric radar ring on top extreme picks or highlighted stock
+          if ((d.stock.isTop20 && d.stock.rank <= 3) || isHighlighted) {
+            ctx.strokeStyle = isBull ? 'rgba(52, 255, 176, 0.6)' : 'rgba(255, 92, 120, 0.6)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.arc(d.x, d.y, isHighlighted ? 8 : 6.2 + Math.sin(state.animTime * 2.5 + d.stock.id) * 1.2, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+        });
+
+        // Glowing central zero orb
+        ctx.fillStyle = '#ffffff';
+        ctx.shadowColor = '#ffffff';
+        ctx.shadowBlur = 10;
+        ctx.beginPath();
+        ctx.arc(zeroX, axisY, 3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // -----------------------------------------------------------------------
+      // 8. MAIN FLOW + HEATMAP + SPINE + BEZIER FILAMENTS CANVAS ENGINE
+      // -----------------------------------------------------------------------
+      const flowCanvas = document.getElementById('flowCanvas');
+      const flowCtx = flowCanvas.getContext('2d');
+      const heatmapCache = document.createElement('canvas');
+      const heatmapCtx = heatmapCache.getContext('2d');
+
+      function computeFlowLayout(w, h) {
+        const L = state.layout;
+        L.w = w;
+        L.h = h;
+        L.flowLeft = w * 0.048;
+        L.spineX = w * 0.432;
+        L.spineWidth = Math.max(46, w * 0.072);
+        L.topY = 14;
+        L.bottomY = h - 22;
+        L.zeroY = L.topY + (L.bottomY - L.topY) * 0.618; // ~130 bullish vs 80 bearish proportion!
+
+        // Spine Y coordinates for all 210 stocks
+        const bullSpan = L.zeroY - L.topY - 6;
+        const bearSpan = L.bottomY - L.zeroY - 6;
+
+        BULL_STOCKS.forEach((s, idx) => {
+          // Top 20 take top 22% of bullish spine inside the glowing bracket box
+          if (idx < 20) {
+            const boxH = bullSpan * 0.24;
+            s.spineY = L.topY + 4 + (idx / 19) * (boxH - 8);
+          } else {
+            const restStart = L.topY + bullSpan * 0.255;
+            const restH = bullSpan * 0.745 - 6;
+            s.spineY = restStart + ((idx - 20) / (BULL_STOCKS.length - 21)) * restH;
+          }
+        });
+
+        BEAR_STOCKS.forEach((s, idx) => {
+          // Top 20 bearish sit inside bottom bracket box (Rank #1 at very bottom!)
+          if (idx < 20) {
+            const boxH = bearSpan * 0.34;
+            s.spineY = L.bottomY - 6 - (idx / 19) * (boxH - 8);
+          } else {
+            const restStart = L.zeroY + 6;
+            const restH = bearSpan * 0.64 - 8;
+            s.spineY = restStart + ((BEAR_STOCKS.length - 1 - idx) / (BEAR_STOCKS.length - 21)) * restH;
+          }
+        });
+
+        L.bullBox = {
+          top: L.topY,
+          bottom: L.topY + bullSpan * 0.245
+        };
+        L.bearBox = {
+          top: L.bottomY - bearSpan * 0.35,
+          bottom: L.bottomY - 2
+        };
+      }
+
+      // Pre-render the pixel-matrix density heatmap cloud + faint static background curves into offscreen canvas
+      function rebuildHeatmapCache() {
+        const L = state.layout;
+        if (L.w < 10 || L.h < 10) return;
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        heatmapCache.width = Math.round(L.w * dpr);
+        heatmapCache.height = Math.round(L.h * dpr);
+        const ctx = heatmapCtx;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, L.w, L.h);
+
+        // 1. Pixelated Matrix Density Heatmap Field (exact signature visual from Image 1 & 8!)
+        const cellW = 5;
+        const cellH = 4;
+        const startX = L.flowLeft;
+        const endX = L.spineX - 2;
+        const cols = Math.floor((endX - startX) / cellW);
+        const rows = Math.floor((L.bottomY - L.topY) / cellH);
+        const gridBull = new Float32Array(cols * rows);
+        const gridBear = new Float32Array(cols * rows);
+
+        ALL_STOCKS.forEach(stock => {
+          const traj = stock.trajectory;
+          const isBull = stock.side === 'bull';
+          for (let i = 0; i < traj.length; i++) {
+            const t = i / (traj.length - 1);
+            const x = startX + t * (endX - startX);
+            const y = pctToCanvasY(traj[i]);
+            const cx = Math.floor((x - startX) / cellW);
+            const cy = Math.floor((y - L.topY) / cellH);
+            // Splat energy into small 3x3 pixel neighborhood
+            for (let dx = -1; dx <= 1; dx++) {
+              for (let dy = -2; dy <= 2; dy++) {
+                const nx = cx + dx;
+                const ny = cy + dy;
+                if (nx >= 0 && nx < cols && ny >= 0 && ny < rows) {
+                  const weight = (dx === 0 && dy === 0) ? 1.0 : 0.32;
+                  const idx = ny * cols + nx;
+                  if (isBull) gridBull[idx] += weight;
+                  else gridBear[idx] += weight;
+                }
+              }
+            }
+          }
+        });
+
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            const idx = r * cols + c;
+            const bVal = gridBull[idx];
+            const rVal = gridBear[idx];
+            if (bVal > 0.65) {
+              const alpha = clamp(bVal * 0.048, 0.03, 0.36);
+              ctx.fillStyle = `rgba(34, 240, 154, ${alpha.toFixed(3)})`;
+              ctx.fillRect(startX + c * cellW, L.topY + r * cellH, cellW - 1.4, cellH - 1.2);
+            }
+            if (rVal > 0.65) {
+              const alpha = clamp(rVal * 0.048, 0.03, 0.34);
+              ctx.fillStyle = `rgba(255, 59, 92, ${alpha.toFixed(3)})`;
+              ctx.fillRect(startX + c * cellW, L.topY + r * cellH, cellW - 1.4, cellH - 1.2);
+            }
+          }
+        }
+
+        // 2. Subtle Glowing Blue Horizontal Reference Lines (+2, +1, +0.5, -0.5, -1, -1.5)
+        const refLevels = [2, 1, 0.5, -0.5, -1, -1.5];
+        refLevels.forEach(lvl => {
+          const y = pctToCanvasY(lvl);
+          const g = ctx.createLinearGradient(L.flowLeft, y, L.spineX, y);
+          g.addColorStop(0, 'rgba(37, 99, 235, 0.04)');
+          g.addColorStop(0.5, 'rgba(59, 130, 246, 0.28)');
+          g.addColorStop(1, 'rgba(59, 130, 246, 0.14)');
+          ctx.strokeStyle = g;
+          ctx.lineWidth = lvl === 0.5 || lvl === 1 ? 1.8 : 1;
+          ctx.beginPath();
+          ctx.moveTo(L.flowLeft, y);
+          ctx.lineTo(L.spineX, y);
+          ctx.stroke();
+        });
+
+        // 3. Draw background intraday trajectory curves for all 210 stocks
+        ALL_STOCKS.forEach(stock => {
+          const traj = stock.trajectory;
+          const isBull = stock.side === 'bull';
+          const isTop = stock.isTop20;
+          ctx.beginPath();
+          for (let i = 0; i < traj.length; i++) {
+            const t = i / (traj.length - 1);
+            const x = startX + t * (endX - startX);
+            // Smoothly converge end of trajectory toward its spine slot in final 12%
+            let y = pctToCanvasY(traj[i]);
+            if (t > 0.85) {
+              const blend = (t - 0.85) / 0.15;
+              const eased = blend * blend * (3 - 2 * blend);
+              y = y * (1 - eased) + stock.spineY * eased;
+            }
+            if (i === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          }
+          ctx.strokeStyle = isBull
+            ? (isTop ? 'rgba(42, 245, 162, 0.34)' : 'rgba(26, 185, 118, 0.10)')
+            : (isTop ? 'rgba(255, 76, 108, 0.34)' : 'rgba(220, 48, 80, 0.10)');
+          ctx.lineWidth = isTop ? 1.15 : 0.65;
+          ctx.stroke();
+        });
+
+        // 4. Left Vertical Breadth Bar + Y-Axis Scale + Time Axis
+        const barX = 12;
+        // Green bar above 0
+        ctx.fillStyle = '#22f09a';
+        ctx.shadowColor = 'rgba(34, 240, 154, 0.65)';
+        ctx.shadowBlur = 8;
+        ctx.fillRect(barX, L.topY + 4, 3.2, L.zeroY - L.topY - 8);
+        // Red bar below 0
+        ctx.fillStyle = '#ff3b5c';
+        ctx.shadowColor = 'rgba(255, 59, 92, 0.65)';
+        ctx.fillRect(barX, L.zeroY + 4, 3.2, L.bottomY - L.zeroY - 8);
+        ctx.shadowBlur = 0;
+
+        // Y-axis percentage ticks
+        const yTicks = [5, 3, 2, 1, 0.5, 0.2, 0, -0.2, -0.5, -0.75, -1, -1.25, -1.5, -2, -3];
+        ctx.font = '500 8.5px "JetBrains Mono", monospace';
+        ctx.textAlign = 'right';
+        yTicks.forEach(val => {
+          const y = pctToCanvasY(val);
+          const label = val > 0 ? `+${val}` : `${val}`;
+          ctx.fillStyle = val === 0 ? '#e2e8f0' : 'rgba(148, 163, 184, 0.52)';
+          ctx.fillText(label, L.flowLeft - 8, y + 3);
+          ctx.fillStyle = 'rgba(148, 163, 184, 0.35)';
+          ctx.fillRect(L.flowLeft - 5, y, 3, 0.8);
+        });
+
+        // Time axis labels along bottom
+        const times = [
+          { t: 0.0, label: '09:15' },
+          { t: 0.12, label: '10:00' },
+          { t: 0.28, label: '11:00' },
+          { t: 0.44, label: '12:00' },
+          { t: 0.60, label: '13:00' },
+          { t: 0.76, label: '14:00' },
+          { t: 0.92, label: '15:00' },
+          { t: 1.0, label: '15:30' }
+        ];
+        ctx.textAlign = 'center';
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.48)';
+        times.forEach(item => {
+          const x = startX + item.t * (endX - startX);
+          ctx.fillText(item.label, x, L.h - 6);
+        });
+
+        state.heatmapDirty = false;
+      }
+
+      // Helper to sample (x,y) on a stock's intraday curve at t in [0, 1]
+      function sampleCurvePoint(stock, t) {
+        const L = state.layout;
+        const startX = L.flowLeft;
+        const endX = L.spineX - 2;
+        const traj = stock.trajectory;
+        const fIdx = clamp(t, 0, 1) * (traj.length - 1);
+        const i0 = Math.floor(fIdx);
+        const i1 = Math.min(traj.length - 1, i0 + 1);
+        const frac = fIdx - i0;
+        const pct = traj[i0] * (1 - frac) + traj[i1] * frac;
+        let y = pctToCanvasY(pct);
+        if (t > 0.85) {
+          const blend = (t - 0.85) / 0.15;
+          const eased = blend * blend * (3 - 2 * blend);
+          y = y * (1 - eased) + stock.spineY * eased;
+        }
+        return { x: startX + t * (endX - startX), y };
+      }
+
+      // Helper to sample cubic bezier at t
+      function sampleBezier(p0, p1, p2, p3, t) {
+        const u = 1 - t;
+        const tt = t * t;
+        const uu = u * u;
+        const uuu = uu * u;
+        const ttt = tt * t;
+        return {
+          x: uuu * p0.x + 3 * uu * t * p1.x + 3 * u * tt * p2.x + ttt * p3.x,
+          y: uuu * p0.y + 3 * uu * t * p1.y + 3 * u * tt * p2.y + ttt * p3.y
+        };
+      }
+
+      function renderFlowFrame() {
+        const ws = document.getElementById('workspaceArea');
+        const rect = ws.getBoundingClientRect();
+        if (rect.width < 10 || rect.height < 10) return;
+
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        if (flowCanvas.width !== Math.round(rect.width * dpr) || flowCanvas.height !== Math.round(rect.height * dpr)) {
+          flowCanvas.width = Math.round(rect.width * dpr);
+          flowCanvas.height = Math.round(rect.height * dpr);
+          computeFlowLayout(rect.width, rect.height);
+          measureCardAnchors();
+          state.heatmapDirty = true;
+        }
+
+        if (state.heatmapDirty) {
+          rebuildHeatmapCache();
+        }
+
+        const L = state.layout;
+        const ctx = flowCtx;
+        ctx.save();
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, L.w, L.h);
+
+        // 1. Blit cached density heatmap + background curves
+        ctx.drawImage(heatmapCache, 0, 0, L.w, L.h);
+
+        const activeStock = state.hoveredStock || state.pinnedStock || state.spineHoverStock;
+        const activeSector = state.selectedSector || state.hoveredSector;
+
+        // 2. Highlighted Sector Curves (when hovering/selecting a sector pill)
+        if (activeSector) {
+          ALL_STOCKS.forEach(s => {
+            if (s.sector !== activeSector) return;
+            const isBull = s.side === 'bull';
+            ctx.beginPath();
+            for (let i = 0; i <= 40; i++) {
+              const p = sampleCurvePoint(s, i / 40);
+              if (i === 0) ctx.moveTo(p.x, p.y);
+              else ctx.lineTo(p.x, p.y);
+            }
+            ctx.strokeStyle = isBull ? 'rgba(52, 255, 176, 0.72)' : 'rgba(255, 92, 120, 0.72)';
+            ctx.lineWidth = 1.6;
+            ctx.stroke();
+          });
+        }
+
+        // 3. Flowing Energy Pulses along Intraday Curves
+        FLOW_PARTICLES.forEach(pt => {
+          const pos = sampleCurvePoint(pt.stock, pt.t);
+          const isBull = pt.stock.side === 'bull';
+          ctx.fillStyle = isBull ? 'rgba(130, 255, 204, 0.75)' : 'rgba(255, 130, 152, 0.72)';
+          ctx.beginPath();
+          ctx.arc(pos.x, pos.y, pt.size, 0, Math.PI * 2);
+          ctx.fill();
+        });
+
+        // 4. Crisp 0% Baseline & Glowing Bull/Bear Divider Curve (from spine -> between card grids)
+        const spineRight = L.spineX + L.spineWidth;
+        const cardsLeft = L.w * 0.585;
+
+        ctx.save();
+        ctx.strokeStyle = 'rgba(226, 232, 240, 0.35)';
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.moveTo(L.flowLeft, L.zeroY);
+        ctx.lineTo(spineRight, L.zeroY);
+        ctx.stroke();
+
+        // Glowing S-curve divider from (spineRight, zeroY) to (cardsLeft, midCardY)
+        const midCardY = L.h * 0.5;
+        ctx.strokeStyle = 'rgba(226, 232, 240, 0.72)';
+        ctx.shadowColor = 'rgba(226, 232, 240, 0.55)';
+        ctx.shadowBlur = 8;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(spineRight, L.zeroY);
+        ctx.bezierCurveTo(
+          spineRight + (cardsLeft - spineRight) * 0.55, L.zeroY,
+          spineRight + (cardsLeft - spineRight) * 0.45, midCardY,
+          cardsLeft, midCardY
+        );
+        ctx.stroke();
+        ctx.restore();
+
+        // 5. Central Vertical Ranking Spine (All 210 stocks horizontal spectrum bars)
+        // Vertical glowing white spine axis
+        const spineGrad = ctx.createLinearGradient(0, L.topY, 0, L.bottomY);
+        spineGrad.addColorStop(0, 'rgba(180, 255, 224, 0.95)');
+        spineGrad.addColorStop(0.5, 'rgba(226, 232, 240, 0.78)');
+        spineGrad.addColorStop(1, 'rgba(255, 180, 196, 0.95)');
+        ctx.strokeStyle = spineGrad;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(L.spineX, L.topY);
+        ctx.lineTo(L.spineX, L.bottomY);
+        ctx.stroke();
+
+        // Draw 210 horizontal bars inside the spine column
+        ALL_STOCKS.forEach(s => {
+          const isBull = s.side === 'bull';
+          const isTop = s.isTop20;
+          const isAct = activeStock === s;
+          const shimmer = isTop ? Math.sin(state.animTime * 2.8 + s.rank * 0.5) * 0.12 : 0;
+          const barLen = (isTop ? 0.78 + shimmer : s.spineStrength * 0.85) * (L.spineWidth - 4);
+          ctx.fillStyle = isAct
+            ? '#ffffff'
+            : isTop
+              ? (isBull ? 'rgba(52, 255, 176, 0.72)' : 'rgba(255, 86, 118, 0.72)')
+              : (isBull ? 'rgba(34, 240, 154, 0.24)' : 'rgba(255, 59, 92, 0.24)');
+          ctx.fillRect(L.spineX + 2, s.spineY - (isAct ? 1.5 : 0.7), barLen, isAct ? 3 : 1.4);
+        });
+
+        // Glowing Bullish & Bearish Top-20 Selection Bracket Frames [ ]
+        drawBracketBox(ctx, L.spineX, L.bullBox.top, L.spineWidth, L.bullBox.bottom - L.bullBox.top, '#22f09a');
+        drawBracketBox(ctx, L.spineX, L.bearBox.top, L.spineWidth, L.bearBox.bottom - L.bearBox.top, '#ff3b5c');
+
+        // Spine labels "210" and "40" at zero crossing (exact Image 8 detail!)
+        ctx.font = '600 9px "JetBrains Mono", monospace';
+        ctx.fillStyle = 'rgba(226, 232, 240, 0.85)';
+        ctx.textAlign = 'right';
+        ctx.fillText('210', L.spineX - 5, L.zeroY - 5);
+        ctx.textAlign = 'left';
+        ctx.fillText('40', spineRight + 5, L.zeroY - 5);
+
+        // Glowing nodes on zero line
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(L.spineX, L.zeroY, 2.6, 0, Math.PI * 2);
+        ctx.arc(spineRight, L.zeroY, 2.6, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 6. Fiber-Optic Bezier Connectors from Spine Brackets -> Top 40 Stock Cards
+        ALL_STOCKS.filter(s => s.isTop20).forEach(s => {
+          const anchor = state.cardAnchors.get(s.sym);
+          if (!anchor) return;
+          const isBull = s.side === 'bull';
+          const isAct = activeStock === s;
+          const isSecMatch = activeSector && s.sector === activeSector;
+
+          const p0 = { x: spineRight, y: s.spineY };
+          const p3 = { x: anchor.x, y: anchor.y };
+          const dx = p3.x - p0.x;
+          const p1 = { x: p0.x + dx * 0.48, y: p0.y };
+          const p2 = { x: p3.x - dx * 0.45, y: p3.y };
+
+          ctx.beginPath();
+          ctx.moveTo(p0.x, p0.y);
+          ctx.bezierCurveTo(p1.x, p1.y, p2.x, p2.y, p3.x, p3.y);
+
+          if (isAct) {
+            ctx.save();
+            ctx.strokeStyle = isBull ? '#8bffd0' : '#ff99ac';
+            ctx.shadowColor = isBull ? '#22f09a' : '#ff3b5c';
+            ctx.shadowBlur = 12;
+            ctx.lineWidth = 2.4;
+            ctx.stroke();
+            ctx.restore();
+          } else {
+            ctx.strokeStyle = isSecMatch
+              ? (isBull ? 'rgba(52, 255, 176, 0.72)' : 'rgba(255, 92, 120, 0.72)')
+              : (isBull ? 'rgba(34, 240, 154, 0.26)' : 'rgba(255, 59, 92, 0.26)');
+            ctx.lineWidth = s.rank <= 3 ? 1.25 : 0.85;
+            ctx.stroke();
+          }
+        });
+
+        // Animated light pulses racing through the bezier fibers
+        FIBER_PARTICLES.forEach(fp => {
+          const anchor = state.cardAnchors.get(fp.stock.sym);
+          if (!anchor) return;
+          const p0 = { x: spineRight, y: fp.stock.spineY };
+          const p3 = { x: anchor.x, y: anchor.y };
+          const dx = p3.x - p0.x;
+          const pos = sampleBezier(
+            p0,
+            { x: p0.x + dx * 0.48, y: p0.y },
+            { x: p3.x - dx * 0.45, y: p3.y },
+            p3,
+            fp.t
+          );
+          const isBull = fp.stock.side === 'bull';
+          ctx.fillStyle = isBull ? 'rgba(180, 255, 226, 0.92)' : 'rgba(255, 180, 196, 0.92)';
+          ctx.beginPath();
+          ctx.arc(pos.x, pos.y, fp.size, 0, Math.PI * 2);
+          ctx.fill();
+        });
+
+        // 7. SUPER-BRIGHT ACTIVE STOCK TRACE (Matches Images 2, 3, 4 glowing trace!)
+        if (activeStock) {
+          const isBull = activeStock.side === 'bull';
+          const glowCol = isBull ? '#22f09a' : '#ff3b5c';
+          const coreCol = isBull ? '#e6fff5' : '#ffe6eb';
+
+          // Glowing halo pass
+          ctx.save();
+          ctx.beginPath();
+          for (let i = 0; i <= 60; i++) {
+            const p = sampleCurvePoint(activeStock, i / 60);
+            if (i === 0) ctx.moveTo(p.x, p.y);
+            else ctx.lineTo(p.x, p.y);
+          }
+          ctx.strokeStyle = glowCol;
+          ctx.shadowColor = glowCol;
+          ctx.shadowBlur = 16;
+          ctx.lineWidth = 4.2;
+          ctx.stroke();
+
+          // Hot white-tinted core pass
+          ctx.shadowBlur = 0;
+          ctx.strokeStyle = coreCol;
+          ctx.lineWidth = 1.8;
+          ctx.stroke();
+
+          // Horizontal trace across the central spine
+          ctx.strokeStyle = coreCol;
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.moveTo(L.spineX, activeStock.spineY);
+          ctx.lineTo(spineRight, activeStock.spineY);
+          ctx.stroke();
+
+          // Glowing target node at spine
+          ctx.fillStyle = '#ffffff';
+          ctx.shadowColor = glowCol;
+          ctx.shadowBlur = 14;
+          ctx.beginPath();
+          ctx.arc(L.spineX, activeStock.spineY, 4, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        ctx.restore();
+      }
+
+      function drawBracketBox(ctx, x, y, w, h, color) {
+        ctx.save();
+        // Translucent interior glow
+        const g = ctx.createLinearGradient(x, y, x + w, y);
+        g.addColorStop(0, color + '28');
+        g.addColorStop(0.7, color + '14');
+        g.addColorStop(1, color + '32');
+        ctx.fillStyle = g;
+        ctx.fillRect(x, y, w, h);
+
+        // Right glowing border bar
+        ctx.fillStyle = color;
+        ctx.shadowColor = color;
+        ctx.shadowBlur = 10;
+        ctx.fillRect(x + w - 1.5, y, 1.5, h);
+        ctx.shadowBlur = 0;
+
+        // Crisp white L-shaped corner brackets [ ]
+        const bLen = 8;
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        // Top-left
+        ctx.moveTo(x - 1, y + bLen); ctx.lineTo(x - 1, y - 1); ctx.lineTo(x + bLen, y - 1);
+        // Top-right
+        ctx.moveTo(x + w - bLen, y - 1); ctx.lineTo(x + w + 1, y - 1); ctx.lineTo(x + w + 1, y + bLen);
+        // Bottom-left
+        ctx.moveTo(x - 1, y + h - bLen); ctx.lineTo(x - 1, y + h + 1); ctx.lineTo(x + bLen, y + h + 1);
+        // Bottom-right
+        ctx.moveTo(x + w - bLen, y + h + 1); ctx.lineTo(x + w + 1, y + h + 1); ctx.lineTo(x + w + 1, y + h - bLen);
+        ctx.stroke();
+
+        // Sparkle stars inside box
+        ctx.fillStyle = 'rgba(255,255,255,0.85)';
+        for (let i = 0; i < 3; i++) {
+          const sx = x + ((Math.sin(state.animTime * 1.1 + i * 2.4) * 0.4 + 0.5) * (w - 8)) + 4;
+          const sy = y + ((Math.cos(state.animTime * 0.9 + i * 1.9) * 0.4 + 0.5) * (h - 8)) + 4;
+          ctx.beginPath();
+          ctx.arc(sx, sy, 1.1, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      // -----------------------------------------------------------------------
+      // 9. CANDLESTICK + ORDER-BLOCK POPOVER & FULL CHART RENDERER
+      // -----------------------------------------------------------------------
+      const popoverEl = document.getElementById('stockPopover');
+      const popCandleCanvas = document.getElementById('popCandleCanvas');
+      const popSparkCanvas = document.getElementById('popSparkCanvas');
+      let currentPopoverStock = null;
+      let chartHoverIdx = -1;
+
+      function drawSparkline(canvas, stock) {
+        const ctx = canvas.getContext('2d');
+        const w = canvas.width;
+        const h = canvas.height;
+        const traj = stock.trajectory;
+        const isBull = stock.side === 'bull';
+        ctx.clearRect(0, 0, w, h);
+
+        let minV = Infinity, maxV = -Infinity;
+        traj.forEach(v => { if (v < minV) minV = v; if (v > maxV) maxV = v; });
+        const range = Math.max(0.1, maxV - minV);
+
+        ctx.beginPath();
+        traj.forEach((v, i) => {
+          const x = 2 + (i / (traj.length - 1)) * (w - 8);
+          const y = h - 4 - ((v - minV) / range) * (h - 8);
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        });
+        ctx.strokeStyle = isBull ? '#22f09a' : '#ff3b5c';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        // End dot
+        const lastY = h - 4 - ((traj[traj.length - 1] - minV) / range) * (h - 8);
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(w - 6, lastY, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      function drawOrderBlockCandlestickChart(canvas, stock, hoverCandleIdx = -1) {
+        const rect = canvas.getBoundingClientRect();
+        if (rect.width < 20 || rect.height < 20) return;
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.round(rect.width * dpr);
+        canvas.height = Math.round(rect.height * dpr);
+        const ctx = canvas.getContext('2d');
+        ctx.scale(dpr, dpr);
+
+        const w = rect.width;
+        const h = rect.height;
+        const padL = 8;
+        const padR = 10;
+        const padT = 16;
+        const padB = 18;
+        const chartW = w - padL - padR;
+        const chartH = h - padT - padB;
+        const isBull = stock.side === 'bull';
+        const candles = stock.candles;
+
+        // Price domain including S/R levels
+        let minP = Infinity, maxP = -Infinity;
+        candles.forEach(c => {
+          if (c.l < minP) minP = c.l;
+          if (c.h > maxP) maxP = c.h;
+        });
+        if (isBull) {
+          maxP = Math.max(maxP, stock.r2 * 1.001);
+          minP = Math.min(minP, stock.s1 * 0.996);
+        } else {
+          maxP = Math.max(maxP, stock.r1 * 1.004);
+          minP = Math.min(minP, stock.r2 * 0.999);
+        }
+        const rangeP = Math.max(0.01, maxP - minP);
+        const pToY = p => padT + (1 - (p - minP) / rangeP) * chartH;
+
+        ctx.clearRect(0, 0, w, h);
+
+        // Subtle grid
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
+        ctx.lineWidth = 1;
+        for (let g = 0; g <= 4; g++) {
+          const gy = padT + (g / 4) * chartH;
+          ctx.beginPath(); ctx.moveTo(padL, gy); ctx.lineTo(w - padR, gy); ctx.stroke();
+        }
+        const timeLabels = ['10:00', '11:00', '12:00', '13:00', '14:00', '15:00'];
+        ctx.font = '500 8.5px "JetBrains Mono", monospace';
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.5)';
+        ctx.textAlign = 'center';
+        timeLabels.forEach((lbl, idx) => {
+          const gx = padL + ((idx + 0.6) / 6.3) * chartW;
+          ctx.beginPath(); ctx.moveTo(gx, padT); ctx.lineTo(gx, h - padB); ctx.stroke();
+          ctx.fillText(lbl, gx, h - 5);
+        });
+
+        // Shaded Historical Order-Block Zones (2-3 stepped rectangles matching Image 7!)
+        const obZones = [
+          { startFrac: 0.16, yTop: pToY(candles[8].h), yBot: pToY(candles[8].l * (isBull ? 0.996 : 1.004)) },
+          { startFrac: 0.56, yTop: pToY(stock.ob[1]), yBot: pToY(stock.ob[0]), active: true }
+        ];
+        obZones.forEach(z => {
+          const zx = padL + z.startFrac * chartW;
+          const zw = w - padR - zx;
+          const zy = Math.min(z.yTop, z.yBot);
+          const zh = Math.max(10, Math.abs(z.yBot - z.yTop));
+          ctx.fillStyle = isBull
+            ? (z.active ? 'rgba(34, 240, 154, 0.15)' : 'rgba(34, 240, 154, 0.07)')
+            : (z.active ? 'rgba(255, 59, 92, 0.15)' : 'rgba(255, 59, 92, 0.07)');
+          ctx.fillRect(zx, zy, zw, zh);
+          ctx.strokeStyle = isBull
+            ? (z.active ? 'rgba(52, 255, 176, 0.6)' : 'rgba(34, 240, 154, 0.25)')
+            : (z.active ? 'rgba(255, 92, 120, 0.6)' : 'rgba(255, 59, 92, 0.25)');
+          ctx.lineWidth = z.active ? 1.1 : 0.7;
+          ctx.strokeRect(zx, zy, zw, zh);
+        });
+
+        // Support & Resistance Horizontal Dashed Lines + Crisp Labels (exact Image 7 aesthetic)
+        const levels = isBull
+          ? [
+              { label: `R2 ${stock.r2.toFixed(2)}`, p: stock.r2, color: '#22f09a', align: 'right', solid: true },
+              { label: `R1 ${stock.r1.toFixed(2)}`, p: stock.r1, color: '#22f09a', align: 'right', solid: true },
+              { label: `S1 ${stock.s1.toFixed(2)}`, p: stock.s1, color: '#f59e0b', align: 'right', solid: false },
+              { label: `S2 ${stock.s2.toFixed(2)}`, p: stock.s2, color: '#f59e0b', align: 'left',  solid: false }
+            ]
+          : [
+              { label: `R2 ${stock.r3.toFixed(2)}`, p: stock.r3, color: '#f59e0b', align: 'left',  solid: false },
+              { label: `R1 ${stock.r1.toFixed(2)}`, p: stock.r1, color: '#f59e0b', align: 'right', solid: false },
+              { label: `S1 ${stock.s1.toFixed(2)}`, p: stock.s1, color: '#ff4c6b', align: 'right', solid: true },
+              { label: `S2 ${stock.r2.toFixed(2)}`, p: stock.r2, color: '#ff4c6b', align: 'right', solid: true }
+            ];
+
+        ctx.font = '600 9px "JetBrains Mono", monospace';
+        levels.forEach(lv => {
+          if (lv.p < minP - rangeP * 0.05 || lv.p > maxP + rangeP * 0.05) return;
+          const ly = pToY(lv.p);
+          ctx.save();
+          if (!lv.solid) ctx.setLineDash([3, 3]);
+          ctx.strokeStyle = lv.color + '99';
+          ctx.lineWidth = 0.9;
+          ctx.beginPath();
+          ctx.moveTo(padL, ly);
+          ctx.lineTo(w - padR, ly);
+          ctx.stroke();
+          ctx.restore();
+
+          ctx.fillStyle = lv.color;
+          ctx.textAlign = lv.align === 'right' ? 'right' : 'left';
+          const lx = lv.align === 'right' ? w - padR - 4 : padL + chartW * 0.25;
+          ctx.fillText(lv.label, lx, ly - 3);
+        });
+
+        // Dashed Blue VWAP Curve
+        ctx.save();
+        ctx.setLineDash([3, 2.5]);
+        ctx.strokeStyle = 'rgba(99, 130, 246, 0.78)';
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        candles.forEach((c, i) => {
+          const cx = padL + ((i + 0.5) / candles.length) * (chartW - 14);
+          const cy = pToY(c.vwap);
+          if (i === 0) ctx.moveTo(cx, cy);
+          else ctx.lineTo(cx, cy);
+        });
+        ctx.stroke();
+        ctx.restore();
+
+        // OHLC Candlesticks
+        const stepW = (chartW - 14) / candles.length;
+        const bodyW = Math.max(2.2, stepW * 0.62);
+
+        candles.forEach((c, i) => {
+          const cx = padL + (i + 0.5) * stepW;
+          const up = c.c >= c.o;
+          const col = up ? '#22f09a' : '#ff3b5c';
+          const yH = pToY(c.h);
+          const yL = pToY(c.l);
+          const yO = pToY(c.o);
+          const yC = pToY(c.c);
+
+          // Wick
+          ctx.strokeStyle = col;
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(cx, yH);
+          ctx.lineTo(cx, yL);
+          ctx.stroke();
+
+          // Body
+          ctx.fillStyle = col;
+          const top = Math.min(yO, yC);
+          const bh = Math.max(1.2, Math.abs(yC - yO));
+          ctx.fillRect(cx - bodyW * 0.5, top, bodyW, bh);
+        });
+
+        // OB Z label pill inside chart
+        const obLabelY = pToY(stock.z);
+        ctx.fillStyle = 'rgba(6, 10, 14, 0.88)';
+        ctx.fillRect(padL + chartW * 0.54, obLabelY - 8, 76, 13);
+        ctx.fillStyle = '#e2e8f0';
+        ctx.textAlign = 'left';
+        ctx.font = '600 8.5px "JetBrains Mono", monospace';
+        ctx.fillText(`OB Z ${stock.z.toFixed(2)}`, padL + chartW * 0.55, obLabelY + 1.5);
+
+        // Pulsing Target Bullseye on Latest Candle
+        const lastX = padL + (candles.length - 0.5) * stepW;
+        const lastY = pToY(candles[candles.length - 1].c);
+        ctx.save();
+        ctx.strokeStyle = isBull ? '#22f09a' : '#ff3b5c';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(lastX, lastY, 6 + Math.sin(state.animTime * 4) * 1.5, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(lastX, lastY, 3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        // Hover Crosshair over candle
+        if (hoverCandleIdx >= 0 && hoverCandleIdx < candles.length) {
+          const hc = candles[hoverCandleIdx];
+          const hx = padL + (hoverCandleIdx + 0.5) * stepW;
+          const hy = pToY(hc.c);
+          ctx.save();
+          ctx.setLineDash([2, 2]);
+          ctx.strokeStyle = 'rgba(226, 232, 240, 0.45)';
+          ctx.lineWidth = 0.9;
+          ctx.beginPath();
+          ctx.moveTo(hx, padT); ctx.lineTo(hx, h - padB);
+          ctx.moveTo(padL, hy); ctx.lineTo(w - padR, hy);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      function populatePopoverContent(stock, isPinned) {
+        currentPopoverStock = stock;
+        const isBull = stock.side === 'bull';
+
+        popoverEl.style.borderColor = isBull ? 'rgba(34, 240, 154, 0.55)' : 'rgba(255, 59, 92, 0.55)';
+        document.getElementById('popAccentBar').className = `absolute top-0 bottom-0 left-0 w-[3px] ${isBull ? 'bg-[#22f09a]' : 'bg-[#ff3b5c]'}`;
+
+        const badge = document.getElementById('popBadge');
+        badge.textContent = stock.badge;
+        badge.className = `w-8 h-8 rounded-md flex items-center justify-center font-mono-tech font-bold text-xs shrink-0 border ${
+          isBull ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-300' : 'bg-rose-500/15 border-rose-400/45 text-rose-300'
+        }`;
+
+        document.getElementById('popSymbol').textContent = stock.sym;
+        document.getElementById('popSubtitle').textContent = `${stock.sym} · ${stock.sector}`;
+        document.getElementById('popPinBadge').classList.toggle('hidden', !isPinned);
+
+        document.getElementById('popPrice').textContent = `₹${stock.price.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+        const chgEl = document.getElementById('popChange');
+        chgEl.textContent = `${stock.pct >= 0 ? '+' : ''}${stock.pct.toFixed(2)}% · ${stock.absChg >= 0 ? '+' : ''}${stock.absChg.toFixed(2)}`;
+        chgEl.className = `text-xs font-semibold ${isBull ? 'text-[#22f09a]' : 'text-[#ff4c6b]'}`;
+
+        const totalSide = isBull ? BULL_STOCKS.length : BEAR_STOCKS.length;
+        document.getElementById('popRank').textContent = `p${stock.percentile} · #${stock.spineRank}/${totalSide}`;
+
+        const dotCount = Math.max(1, Math.min(5, Math.round(stock.conv / 20)));
+        const dots = Array.from({ length: 5 }, (_, i) =>
+          `<span class="inline-block w-[5px] h-[5px] rounded-full ${i < dotCount ? (isBull ? 'bg-[#22f09a]' : 'bg-[#ff3b5c]') : 'bg-slate-700'}"></span>`
+        ).join('');
+        document.getElementById('popConv').innerHTML = `<span>${stock.conv}</span><span class="inline-flex gap-[2px] ml-1">${dots}</span>`;
+
+        const oiEl = document.getElementById('popOI');
+        oiEl.textContent = stock.oiShort;
+        oiEl.className = isBull ? 'text-[#22f09a]' : 'text-[#ff4c6b]';
+
+        document.getElementById('popDelta').textContent = `${stock.delta} · ${isBull ? '▲ above VWAP' : '▼ below VWAP'}`;
+        document.getElementById('popVwap').textContent = stock.vwap.toFixed(2);
+        document.getElementById('popOB').textContent = `${stock.ob[0].toFixed(2)}–${stock.ob[1].toFixed(2)}`;
+
+        document.getElementById('popZLabel').textContent = isBull ? 'Z/S1' : 'Z/R1';
+        document.getElementById('popZS1').innerHTML = `${stock.z.toFixed(2)} · <span class="text-amber-400">${(isBull ? stock.s1 : stock.r1).toFixed(2)}</span>`;
+
+        document.getElementById('popTargetLabel').textContent = isBull ? 'R1/R2' : 'S1/S2';
+        const tgtEl = document.getElementById('popTargets');
+        tgtEl.textContent = isBull
+          ? `${stock.r1.toFixed(2)} · ${stock.r2.toFixed(2)}`
+          : `${stock.s1.toFixed(2)} · ${stock.r2.toFixed(2)}`;
+        tgtEl.className = isBull ? 'text-[#22f09a]' : 'text-[#ff4c6b]';
+
+        document.getElementById('popRR').textContent = stock.rr;
+        const ruleEl = document.getElementById('popRule');
+        ruleEl.textContent = stock.rule;
+        ruleEl.className = stock.rule.startsWith('PICK')
+          ? (isBull ? 'text-[#22f09a] font-bold' : 'text-[#ff4c6b] font-bold')
+          : 'text-slate-400';
+
+        document.getElementById('popChartOhlc').textContent = '';
+        drawSparkline(popSparkCanvas, stock);
+        requestAnimationFrame(() => drawOrderBlockCandlestickChart(popCandleCanvas, stock, -1));
+      }
+
+      function positionPopoverSmartly(anchorRect) {
+        const popW = Math.min(410, window.innerWidth - 20);
+        const popH = 385;
+        let left, top;
+
+        if (anchorRect) {
+          // Prefer placing popover to the LEFT of the stock card (over the flow area, just like Images 2, 3, 5!)
+          if (anchorRect.left > popW + 24) {
+            left = anchorRect.left - popW - 14;
+          } else if (window.innerWidth - anchorRect.right > popW + 24) {
+            left = anchorRect.right + 14;
+          } else {
+            left = Math.max(10, (window.innerWidth - popW) / 2);
+          }
+          top = clamp(anchorRect.top - 30, 52, window.innerHeight - popH - 12);
+        } else {
+          left = Math.max(10, window.innerWidth * 0.28);
+          top = Math.max(56, (window.innerHeight - popH) / 2);
+        }
+
+        popoverEl.style.left = `${Math.round(left)}px`;
+        popoverEl.style.top = `${Math.round(top)}px`;
+      }
+
+      function showPopover(stock, anchorRect, isPinned) {
+        popoverEl.classList.remove('hidden');
+        populatePopoverContent(stock, isPinned);
+        positionPopoverSmartly(anchorRect);
+      }
+
+      function hidePopover() {
+        popoverEl.classList.add('hidden');
+        currentPopoverStock = null;
+      }
+
+      function pinStockPopover(stock, anchorRect) {
+        document.querySelectorAll('.ob-card.is-active').forEach(c => c.classList.remove('is-active'));
+        state.pinnedStock = stock;
+        if (stock.cardEl) stock.cardEl.classList.add('is-active');
+        showPopover(stock, anchorRect, true);
+      }
+
+      function unpinPopover() {
+        document.querySelectorAll('.ob-card.is-active').forEach(c => c.classList.remove('is-active'));
+        state.pinnedStock = null;
+        hidePopover();
+      }
+
+      // Interactive Candlestick Crosshair inside Popover
+      popCandleCanvas.addEventListener('mousemove', (e) => {
+        if (!currentPopoverStock) return;
+        const r = popCandleCanvas.getBoundingClientRect();
+        const relX = clamp((e.clientX - r.left - 8) / (r.width - 32), 0, 0.999);
+        const idx = Math.floor(relX * currentPopoverStock.candles.length);
+        chartHoverIdx = idx;
+        const c = currentPopoverStock.candles[idx];
+        document.getElementById('popChartOhlc').textContent =
+          `O ${c.o.toFixed(2)}  H ${c.h.toFixed(2)}  L ${c.l.toFixed(2)}  C ${c.c.toFixed(2)}  VWAP ${c.vwap.toFixed(2)}`;
+        drawOrderBlockCandlestickChart(popCandleCanvas, currentPopoverStock, idx);
+      });
+      popCandleCanvas.addEventListener('mouseleave', () => {
+        if (!currentPopoverStock) return;
+        chartHoverIdx = -1;
+        document.getElementById('popChartOhlc').textContent = '';
+        drawOrderBlockCandlestickChart(popCandleCanvas, currentPopoverStock, -1);
+      });
+
+      // -----------------------------------------------------------------------
+      // 10. INTERACTIVE CENTRAL SPINE SCRUBBING & BEESWARM HOVER
+      // -----------------------------------------------------------------------
+      const spineMiniTip = document.getElementById('spineMiniTip');
+
+      function handleFlowCanvasPointer(clientX, clientY, isClick) {
+        const rect = flowCanvas.getBoundingClientRect();
+        const x = clientX - rect.left;
+        const y = clientY - rect.top;
+        const L = state.layout;
+
+        // Check if hovering over the Central Ranking Spine band
+        if (x >= L.spineX - 18 && x <= L.spineX + L.spineWidth + 14 && y >= L.topY && y <= L.bottomY) {
+          let nearest = null;
+          let bestDist = 14;
+          for (let i = 0; i < ALL_STOCKS.length; i++) {
+            const d = Math.abs(ALL_STOCKS[i].spineY - y);
+            if (d < bestDist) {
+              bestDist = d;
+              nearest = ALL_STOCKS[i];
+            }
+          }
+          if (nearest) {
+            state.spineHoverStock = nearest;
+            flowCanvas.style.cursor = 'pointer';
+
+            if (isClick) {
+              spineMiniTip.classList.add('hidden');
+              pinStockPopover(nearest, { left: clientX + 10, right: clientX + 20, top: clientY - 60 });
+              return;
+            }
+
+            if (!state.pinnedStock) {
+              // Show compact spine tooltip (matches Image 4 HDFCBANK below-cut card!)
+              spineMiniTip.classList.remove('hidden');
+              const isBull = nearest.side === 'bull';
+              document.getElementById('spineTipDot').className = `w-2 h-2 rounded-sm ${isBull ? 'bg-[#22f09a]' : 'bg-[#ff3b5c]'}`;
+              document.getElementById('spineTipSym').textContent = nearest.sym;
+              document.getElementById('spineTipSec').textContent = nearest.sector;
+              const pctEl = document.getElementById('spineTipPct');
+              pctEl.textContent = `${nearest.pct >= 0 ? '+' : ''}${nearest.pct.toFixed(2)}%`;
+              pctEl.className = `font-semibold ${isBull ? 'text-[#22f09a]' : 'text-[#ff4c6b]'}`;
+              document.getElementById('spineTipPrice').textContent = `₹${nearest.price.toFixed(2)}`;
+              document.getElementById('spineTipRank').textContent = `#${nearest.spineRank} / ${isBull ? BULL_STOCKS.length : BEAR_STOCKS.length}`;
+              document.getElementById('spineTipOI').textContent = nearest.oiShort;
+              document.getElementById('spineTipGate').textContent = nearest.rule;
+
+              const tx = clamp(clientX + 18, 12, window.innerWidth - 250);
+              const ty = clamp(clientY - 35, 52, window.innerHeight - 125);
+              spineMiniTip.style.left = `${tx}px`;
+              spineMiniTip.style.top = `${ty}px`;
+            }
+            return;
+          }
+        }
+
+        state.spineHoverStock = null;
+        flowCanvas.style.cursor = 'default';
+        spineMiniTip.classList.add('hidden');
+      }
+
+      flowCanvas.addEventListener('mousemove', e => handleFlowCanvasPointer(e.clientX, e.clientY, false));
+      flowCanvas.addEventListener('click', e => handleFlowCanvasPointer(e.clientX, e.clientY, true));
+      flowCanvas.addEventListener('mouseleave', () => {
+        state.spineHoverStock = null;
+        spineMiniTip.classList.add('hidden');
+      });
+
+      // Beeswarm hover & click
+      beeswarmCanvas.addEventListener('mousemove', (e) => {
+        const r = beeswarmCanvas.getBoundingClientRect();
+        const mx = e.clientX - r.left;
+        const my = e.clientY - r.top;
+        let closest = null, minD = 12;
+        for (let i = 0; i < beeswarmDots.length; i++) {
+          const d = Math.hypot(beeswarmDots[i].x - mx, beeswarmDots[i].y - my);
+          if (d < minD) { minD = d; closest = beeswarmDots[i].stock; }
+        }
+        state.hoveredStock = closest;
+      });
+      beeswarmCanvas.addEventListener('mouseleave', () => {
+        state.hoveredStock = null;
+      });
+      beeswarmCanvas.addEventListener('click', () => {
+        if (state.hoveredStock) {
+          pinStockPopover(state.hoveredStock, null);
+        }
+      });
+
+      // -----------------------------------------------------------------------
+      // 11. TOP PICKS SHOWCASE MODAL (Image 7 IREDA & FORTIS Full Cards!)
+      // -----------------------------------------------------------------------
+      const picksModal = document.getElementById('picksModal');
+      const picksCardsGrid = document.getElementById('picksCardsGrid');
+
+      function openPicksModal() {
+        picksCardsGrid.innerHTML = '';
+        const featured = [
+          ALL_STOCKS.find(s => s.sym === 'IREDA'),
+          ALL_STOCKS.find(s => s.sym === 'FORTIS'),
+          ALL_STOCKS.find(s => s.sym === 'MAHABANK'),
+          ALL_STOCKS.find(s => s.sym === 'PAYTM'),
+          ALL_STOCKS.find(s => s.sym === 'BLUESTARCO'),
+          ALL_STOCKS.find(s => s.sym === 'FEDERALBNK')
+        ].filter(Boolean);
+
+        featured.forEach(stock => {
+          const isBull = stock.side === 'bull';
+          const totalSide = isBull ? BULL_STOCKS.length : BEAR_STOCKS.length;
+          const card = document.createElement('div');
+          card.className = `relative rounded-lg bg-[#080d11] border overflow-hidden pl-3.5 pr-3.5 pt-3 pb-3 ${
+            isBull ? 'border-emerald-500/40' : 'border-rose-500/40'
+          }`;
+          const dots = Array.from({ length: 5 }, (_, i) =>
+            `<span class="inline-block w-[5px] h-[5px] rounded-full ${isBull ? 'bg-[#22f09a]' : 'bg-[#ff3b5c]'}"></span>`
+          ).join('');
+
+          card.innerHTML = `
+            <div class="absolute top-0 bottom-0 left-0 w-[3px] ${isBull ? 'bg-[#22f09a]' : 'bg-[#ff3b5c]'}"></div>
+            <div class="flex items-start justify-between pb-2 border-b border-slate-800/80">
+              <div class="flex items-center gap-2.5">
+                <div class="w-9 h-9 rounded-md flex items-center justify-center font-mono-tech font-bold text-xs border ${
+                  isBull ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-300' : 'bg-rose-500/15 border-rose-400/45 text-rose-300'
+                }">${stock.badge}</div>
+                <div>
+                  <div class="font-mono-tech font-bold text-base text-white leading-tight">${stock.sym}</div>
+                  <div class="font-mono-tech text-[10.5px] text-slate-400">${stock.sym} · ${stock.sector}</div>
+                </div>
+              </div>
+              <canvas class="picks-spark block" width="96" height="26"></canvas>
+            </div>
+            <div class="flex items-baseline justify-between py-2 font-mono-tech">
+              <span class="text-lg font-bold text-white">₹${stock.price.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+              <span class="text-sm font-semibold ${isBull ? 'text-[#22f09a]' : 'text-[#ff4c6b]'}">${stock.pct >= 0 ? '+' : ''}${stock.pct.toFixed(2)}% · ${stock.absChg >= 0 ? '+' : ''}${stock.absChg.toFixed(2)}</span>
+            </div>
+            <div class="grid grid-cols-2 gap-x-5 gap-y-1 py-2 border-y border-slate-800/70 font-mono-tech text-[11px]">
+              <div class="flex justify-between"><span class="text-slate-500">RANK</span><span class="text-slate-200">p${stock.percentile} · #${stock.spineRank}/${totalSide}</span></div>
+              <div class="flex justify-between"><span class="text-slate-500">CONV</span><span class="text-white font-semibold flex items-center gap-1">${stock.conv} <span class="inline-flex gap-[2px]">${dots}</span></span></div>
+              <div class="flex justify-between"><span class="text-slate-500">VWAP</span><span class="text-slate-200">${stock.vwap.toFixed(2)}</span></div>
+              <div class="flex justify-between"><span class="text-slate-500">OB</span><span class="text-slate-200">${stock.ob[0].toFixed(2)}–${stock.ob[1].toFixed(2)}</span></div>
+              <div class="flex justify-between"><span class="text-slate-500">${isBull ? 'Z/S1' : 'Z/R1'}</span><span class="text-slate-200">${stock.z.toFixed(2)} · <span class="text-amber-400">${(isBull ? stock.s1 : stock.r1).toFixed(2)}</span></span></div>
+              <div class="flex justify-between"><span class="text-slate-500">${isBull ? 'R1/R2' : 'S1/S2'}</span><span class="${isBull ? 'text-[#22f09a]' : 'text-[#ff4c6b]'}">${isBull ? stock.r1.toFixed(2) + ' · ' + stock.r2.toFixed(2) : stock.s1.toFixed(2) + ' · ' + stock.r2.toFixed(2)}</span></div>
+              <div class="flex justify-between"><span class="text-slate-500">R:R</span><span class="text-white font-semibold">${stock.rr}</span></div>
+              <div class="flex justify-between"><span class="text-slate-500">RULE</span><span class="${isBull ? 'text-[#22f09a]' : 'text-[#ff4c6b]'} font-bold">${stock.rule}</span></div>
+            </div>
+            <div class="mt-2.5 rounded bg-[#05090c] border border-slate-800/80 overflow-hidden">
+              <canvas class="picks-candle w-full h-[200px] block"></canvas>
+            </div>
+          `;
+
+          picksCardsGrid.appendChild(card);
+          requestAnimationFrame(() => {
+            drawSparkline(card.querySelector('.picks-spark'), stock);
+            drawOrderBlockCandlestickChart(card.querySelector('.picks-candle'), stock, -1);
+          });
+        });
+
+        picksModal.classList.remove('hidden');
+      }
+
+      function closePicksModal() {
+        picksModal.classList.add('hidden');
+      }
+
+      // -----------------------------------------------------------------------
+      // 12. QUICK SEARCH MODAL (⌘K)
+      // -----------------------------------------------------------------------
+      const searchModal = document.getElementById('searchModal');
+      const searchInput = document.getElementById('searchInput');
+      const searchResults = document.getElementById('searchResults');
+
+      function openSearchModal() {
+        searchModal.classList.remove('hidden');
+        searchInput.value = '';
+        renderSearchResults('');
+        setTimeout(() => searchInput.focus(), 30);
+      }
+
+      function closeSearchModal() {
+        searchModal.classList.add('hidden');
+      }
+
+      function renderSearchResults(q) {
+        const term = q.trim().toUpperCase();
+        const matches = ALL_STOCKS.filter(s =>
+          !term || s.sym.includes(term) || s.sector.includes(term)
+        ).slice(0, 18);
+
+        if (!matches.length) {
+          searchResults.innerHTML = `<div class="p-4 text-center text-xs font-mono-tech text-slate-500">No matching NSE F&amp;O stocks found.</div>`;
+          return;
+        }
+
+        searchResults.innerHTML = '';
+        matches.forEach(s => {
+          const isBull = s.side === 'bull';
+          const row = document.createElement('button');
+          row.className = 'w-full px-3.5 py-2 flex items-center justify-between hover:bg-slate-800/70 transition text-left font-mono-tech';
+          row.innerHTML = `
+            <div class="flex items-center gap-2.5">
+              <span class="w-1.5 h-6 rounded-full ${isBull ? 'bg-[#22f09a]' : 'bg-[#ff3b5c]'}"></span>
+              <div>
+                <div class="text-xs font-bold text-white">${s.sym} <span class="text-[10px] font-normal text-slate-400 ml-1">${s.sector}</span></div>
+                <div class="text-[10px] text-slate-500">${s.rule} · CONV ${s.conv}</div>
+              </div>
+            </div>
+            <div class="text-right">
+              <div class="text-xs text-slate-200">₹${s.price.toFixed(2)}</div>
+              <div class="text-[10.5px] font-semibold ${isBull ? 'text-[#22f09a]' : 'text-[#ff4c6b]'}">${s.pct >= 0 ? '+' : ''}${s.pct.toFixed(2)}%</div>
+            </div>
+          `;
+          row.addEventListener('click', () => {
+            closeSearchModal();
+            const anchor = s.cardEl ? s.cardEl.getBoundingClientRect() : null;
+            pinStockPopover(s, anchor);
+          });
+          searchResults.appendChild(row);
+        });
+      }
+
+      searchInput.addEventListener('input', e => renderSearchResults(e.target.value));
+
+      // -----------------------------------------------------------------------
+      // 13. LIVE MARKET SIMULATION TICK & 60FPS ANIMATION LOOP
+      // -----------------------------------------------------------------------
+      let simSeconds = 15 * 3600 + 29 * 60 + 42;
+
+      function runLiveMarketTick() {
+        simSeconds = (simSeconds + 1) % (24 * 3600);
+        const hh = String(Math.floor(simSeconds / 3600)).padStart(2, '0');
+        const mm = String(Math.floor((simSeconds % 3600) / 60)).padStart(2, '0');
+        const ss = String(simSeconds % 60).padStart(2, '0');
+        document.getElementById('marketClock').textContent = `${hh}:${mm}:${ss} IST`;
+
+        // Gently jitter 12 random stocks per tick so prices & volume profiles breathe naturally
+        for (let k = 0; k < 12; k++) {
+          const s = ALL_STOCKS[Math.floor(Math.random() * ALL_STOCKS.length)];
+          const deltaPct = (Math.random() - 0.5) * 0.06;
+          s.pct = Number(clamp(s.pct + deltaPct, s.basePct - 0.25, s.basePct + 0.25).toFixed(2));
+          s.price = Number((s.basePrice * (1 + (s.pct - s.basePct) / 100)).toFixed(2));
+          s.absChg = s.price - s.price / (1 + s.pct / 100);
+          s.trajectory[s.trajectory.length - 1] = s.pct;
+          const lastC = s.candles[s.candles.length - 1];
+          lastC.c = s.price;
+          lastC.h = Math.max(lastC.h, s.price);
+          lastC.l = Math.min(lastC.l, s.price);
+
+          // Update DOM text if it's one of the 40 cards
+          if (s.cardEl) {
+            const pctEl = s.cardEl.querySelector('.ob-pct-text');
+            if (pctEl) pctEl.textContent = `${s.pct >= 0 ? '+' : ''}${s.pct.toFixed(2)}%`;
+            const pricePill = s.cardEl.querySelector('.ob-price-pill');
+            if (pricePill) pricePill.textContent = s.price.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+            const canvas = s.cardEl.querySelector('.ob-profile-canvas');
+            if (canvas) drawCardProfile(canvas, s);
+          }
+
+          if (currentPopoverStock === s) {
+            document.getElementById('popPrice').textContent = `₹${s.price.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+            document.getElementById('popChange').textContent = `${s.pct >= 0 ? '+' : ''}${s.pct.toFixed(2)}% · ${s.absChg >= 0 ? '+' : ''}${s.absChg.toFixed(2)}`;
+            drawOrderBlockCandlestickChart(popCandleCanvas, s, chartHoverIdx);
+          }
+        }
+      }
+
+      let lastFrameTs = performance.now();
+      function animateLoop(now) {
+        const dt = Math.min(0.05, (now - lastFrameTs) / 1000);
+        lastFrameTs = now;
+
+        if (state.live) {
+          state.animTime += dt;
+
+          // Advance flow particles
+          FLOW_PARTICLES.forEach(p => {
+            p.t += p.speed * dt;
+            if (p.t > 1) p.t -= 1;
+          });
+          FIBER_PARTICLES.forEach(p => {
+            p.t += p.speed * dt;
+            if (p.t > 1) p.t -= 1;
+          });
+
+          // Run market tick every ~1.2s
+          if (now - state.lastTickTs > 1200) {
+            state.lastTickTs = now;
+            runLiveMarketTick();
+          }
+        }
+
+        renderBeeswarm();
+        renderFlowFrame();
+
+        // Keep live target bullseye pulsing inside open popover
+        if (currentPopoverStock && state.live) {
+          drawOrderBlockCandlestickChart(popCandleCanvas, currentPopoverStock, chartHoverIdx);
+        }
+
+        requestAnimationFrame(animateLoop);
+      }
+
+      // -----------------------------------------------------------------------
+      // 14. EVENT LISTENERS & INITIALIZATION
+      // -----------------------------------------------------------------------
+      function toggleLiveMode() {
+        state.live = !state.live;
+        document.getElementById('btnToggleLive').textContent = state.live ? 'PAUSE' : 'RESUME';
+        document.getElementById('liveStatusText').textContent = state.live ? 'LIVE SIM' : 'PAUSED';
+        document.getElementById('liveDotHeader').classList.toggle('live-dot', state.live);
+        document.getElementById('liveDotHeader').classList.toggle('bg-amber-400', !state.live);
+        document.getElementById('liveDotHeader').classList.toggle('bg-emerald-400', state.live);
+        document.getElementById('iconPauseNav').classList.toggle('hidden', !state.live);
+        document.getElementById('iconPlayNav').classList.toggle('hidden', state.live);
+      }
+
+      document.getElementById('btnToggleLive').addEventListener('click', toggleLiveMode);
+      document.getElementById('btnLiveNav').addEventListener('click', toggleLiveMode);
+      document.getElementById('btnTogglePicks').addEventListener('click', openPicksModal);
+      document.getElementById('btnOpenPicksNav').addEventListener('click', openPicksModal);
+      document.getElementById('btnClosePicks').addEventListener('click', closePicksModal);
+      document.getElementById('btnSearchBar').addEventListener('click', openSearchModal);
+      document.getElementById('btnSearchNav').addEventListener('click', openSearchModal);
+      document.getElementById('btnCloseSearch').addEventListener('click', closeSearchModal);
+      document.getElementById('btnClearFilter').addEventListener('click', clearFilters);
+      document.getElementById('btnResetAll').addEventListener('click', clearFilters);
+      document.getElementById('btnClosePopover').addEventListener('click', unpinPopover);
+
+      // Click outside modals / popover to dismiss
+      picksModal.addEventListener('click', e => { if (e.target === picksModal) closePicksModal(); });
+      searchModal.addEventListener('click', e => { if (e.target === searchModal) closeSearchModal(); });
+      document.addEventListener('click', (e) => {
+        if (state.pinnedStock && !popoverEl.contains(e.target) && !e.target.closest('.ob-card')) {
+          unpinPopover();
+        }
+      });
+
+      // Keyboard shortcuts (⌘K Search, Esc Close, Space Play/Pause)
+      document.addEventListener('keydown', (e) => {
+        if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+          e.preventDefault();
+          openSearchModal();
+        } else if (e.key === 'Escape') {
+          closeSearchModal();
+          closePicksModal();
+          unpinPopover();
+        } else if (e.code === 'Space' && document.activeElement !== searchInput) {
+          e.preventDefault();
+          toggleLiveMode();
+        }
+      });
+
+      // Responsive Resize Handler
+      let resizeTimer = null;
+      window.addEventListener('resize', () => {
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(() => {
+          const ws = document.getElementById('workspaceArea');
+          const r = ws.getBoundingClientRect();
+          computeFlowLayout(r.width, r.height);
+          measureCardAnchors();
+          redrawAllCardProfiles();
+          state.heatmapDirty = true;
+          const br = beeswarmCanvas.getBoundingClientRect();
+          layoutBeeswarmDots(br.width, br.height);
+        }, 80);
+      });
+
+      // Boot sequence
+      window.addEventListener('load', () => {
+        renderSectorOverlay();
+        renderAllStockCards();
+        const ws = document.getElementById('workspaceArea');
+        const r = ws.getBoundingClientRect();
+        computeFlowLayout(r.width, r.height);
+        measureCardAnchors();
+        redrawAllCardProfiles();
+        state.heatmapDirty = true;
+        requestAnimationFrame(animateLoop);
+      });
+
+    })();
+  </script>
+</body>
+</html>
