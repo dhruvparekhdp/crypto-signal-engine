@@ -14,6 +14,7 @@ from aiohttp import web
 
 _UI_ROOT = Path(__file__).resolve().parents[1] / "ob-terminal-ui"
 _INDEX = _UI_ROOT / "index.html"
+_INDEX_V2 = _UI_ROOT / "v2.html"
 
 # CoinGecko-style narrative buckets for the seeded watchlist + common alts.
 # Unknown symbols fall back to "OTHER".
@@ -257,6 +258,16 @@ async def serve_ob_index(_request: web.Request) -> web.Response:
     return web.FileResponse(_INDEX)
 
 
+async def serve_ob_v2(_request: web.Request) -> web.Response:
+    if not _INDEX_V2.is_file():
+        return web.Response(
+            text="Order-Block terminal v2 UI missing (ob-terminal-ui/v2.html).",
+            status=503,
+            content_type="text/plain",
+        )
+    return web.FileResponse(_INDEX_V2)
+
+
 def register(app: web.Application, runner) -> None:
     async def api_ob_flow(_request: web.Request) -> web.Response:
         store = getattr(runner, "crypto_store", None)
@@ -286,6 +297,8 @@ def register(app: web.Application, runner) -> None:
                 "primary_venue": "delta",
                 "secondary_venue": "binance",
                 "ui": "/ob",
+                "ui_classic": "/ob",
+                "ui_v2": "/ob/v2",
                 "flow": "/api/ob/flow",
                 "watchlist_size": count,
                 "delta_ws": delta_ws,
@@ -298,5 +311,7 @@ def register(app: web.Application, runner) -> None:
 
     app.router.add_get("/ob", serve_ob_index)
     app.router.add_get("/ob/", serve_ob_index)
+    app.router.add_get("/ob/v2", serve_ob_v2)
+    app.router.add_get("/ob/v2/", serve_ob_v2)
     app.router.add_get("/api/ob/flow", api_ob_flow)
     app.router.add_get("/api/ob/meta", api_ob_meta)
