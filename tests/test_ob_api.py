@@ -117,6 +117,7 @@ class TestObRoutes(AioHTTPTestCase):
         self.assertEqual(resp.status, 200)
         data = await resp.json()
         self.assertEqual(data["ui"], "/ob")
+        self.assertEqual(data["ui_v2"], "/ob/v2")
         self.assertIn("cry002", data)
 
     async def test_ob_page_served(self):
@@ -124,3 +125,12 @@ class TestObRoutes(AioHTTPTestCase):
         self.assertEqual(resp.status, 200)
         body = await resp.text()
         self.assertIn("Order-Block", body)
+        self.assertIn("obVersionSelect", body)
+
+    async def test_ob_v2_page_served(self):
+        resp = await self.client.get("/ob/v2")
+        self.assertEqual(resp.status, 200)
+        body = await resp.text()
+        self.assertIn("Order-Block", body)
+        self.assertIn("ob-v2", body)
+        self.assertIn("obVersionSelect", body)

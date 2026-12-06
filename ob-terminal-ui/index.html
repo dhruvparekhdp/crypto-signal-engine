@@ -288,6 +288,16 @@
 
         <!-- Right: Action Buttons -->
         <div class="flex items-center gap-1.5 shrink-0">
+          
+          <label class="relative inline-flex items-center gap-1 h-7 pl-2 pr-1 rounded-md bg-[#0b1116] border border-slate-800 hover:border-slate-600 text-[11px] font-mono-tech text-slate-300 transition" title="UI version">
+            <span class="text-slate-500 hidden sm:inline">UI</span>
+            <select id="obVersionSelect" class="appearance-none bg-transparent text-slate-200 pr-5 pl-0.5 py-0.5 outline-none cursor-pointer max-w-[7.5rem]">
+              <option value="classic">Classic</option>
+              <option value="v2">v2 · Delta</option>
+            </select>
+            <svg class="pointer-events-none absolute right-1.5 w-3 h-3 text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+          </label>
+
           <button id="btnTogglePicks" class="h-7 px-2.5 rounded-md bg-gradient-to-r from-emerald-500/15 to-rose-500/15 border border-slate-700/80 hover:border-slate-500 text-[11px] font-mono-tech font-medium text-slate-200 flex items-center gap-1.5 transition">
             <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
             <span>TOP PICKS</span>
@@ -2977,6 +2987,21 @@
           pollLiveFlow(ticks % 15 === 0);
         }, LIVE.pollMs);
       }
+
+
+      (function wireVersionSwitch() {
+        const sel = document.getElementById('obVersionSelect');
+        if (!sel) return;
+        const path = (location.pathname || '').replace(/\/+$/, '') || '/ob';
+        const isV2 = path.endsWith('/ob/v2') || path.endsWith('/v2');
+        sel.value = isV2 ? 'v2' : 'classic';
+        sel.addEventListener('change', () => {
+          const next = sel.value === 'v2' ? 'v2' : 'classic';
+          try { localStorage.setItem('ob_ui_version', next); } catch (_) {}
+          if (next === 'v2' && !isV2) location.href = '/ob/v2';
+          else if (next === 'classic' && isV2) location.href = '/ob';
+        });
+      })();
 
       // Boot sequence
       window.addEventListener('load', () => {
