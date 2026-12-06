@@ -7935,6 +7935,8 @@ async def make_app(runner) -> web.Application:
     _register_delta(app, runner)
     from scheduler.golive_api import register as _register_golive
     _register_golive(app, runner)
+    from scheduler.ob_api import register as _register_ob
+    _register_ob(app, runner)
     from scheduler.live_api import register as _register_live
     from scheduler.parity_api import register as _register_parity
     from scheduler.bracket_api import register as _register_bracket
