@@ -200,18 +200,16 @@ class Settings(BaseSettings):
     # exactly the tested exits (3xATR stop, 3R target, 7 days). paper_open_families decides which signal
     # families may open paper trades; the rest are logged as shadow signals only.
     swing_enabled: bool = True
+    # Dec 2026 lab screen (live ladder exit, 2021→, 10 coins): breakout_retest n=20 beat pullback and
+    # tsmom n=24 (+0.098R, CI 0.04–0.16, null z≈3.6) and is promoted onto the live 4h book.
     swing_strategies: str = ("4h@vol_breakout:z=3.0,4h@keltner_break:k=2.5,4h@donchian:n=100,4h@ichimoku,"
+                             "4h@breakout_retest:n=20,"
                              "8h@keltner_break:k=2.0,8h@vol_breakout:z=3.0,8h@donchian:n=100,8h@ichimoku")
-    # Paper-only candidates (owner 28 Oct 2026: "1212 signals only 1-2 trade ... add some strategy and trades in
-    # paper"): scanned like the live specs but never queued for the paper wallet or Delta; the candidates book scores
-    # them. 2h passed the lab rule fixed before the run (net >= +0.10R in 2021-24 and 2025-26, 100+ trades each):
-    # Donchian +0.133 / +0.123R, Keltner +0.179 / +0.162R, vol breakout +0.164 / +0.139R (2h Ichimoku and every 1h
-    # spec failed). Timeframes already traded live are ignored here.
-    # Paper-only incubator (never Delta / paper wallet until promoted). Expanded Dec 2026:
-    # keep 2h breakouts + add 4h pullback / retest / TSMOM so the candidate book fills faster.
+    # Paper-only incubator (never Delta / paper wallet until promoted). 2h breakouts stay; 4h pullback +
+    # tsmom n=24 remain candidates after retest graduated.
     swing_candidate_strategies: str = (
         "2h@vol_breakout:z=3.0,2h@keltner_break:k=2.5,2h@donchian:n=100,"
-        "4h@trend_pullback,4h@breakout_retest:n=20,4h@tsmom:n=24"
+        "4h@trend_pullback,4h@tsmom:n=24"
     )
     swing_scan_seconds: int = 300
     # Several trades on one coin (owner 28 Oct 2026: "switch it on with one rule it stops after 3 days, then we will
