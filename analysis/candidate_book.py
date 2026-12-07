@@ -25,8 +25,9 @@ Tracks
   counter_trend        the engine's held-back counter-trend shorts ("mirror_shadow"): same exit
   intraday_mirror      mirrors of the picks: the control;  counter_trend_mirror: mirrors of the counter-trend shorts
 
-Promotion gate (all must hold): 28+ days running, 100+ closed trades, average R after fees above 0, above its control,
-and above 0 in both rising and falling BTC weeks (20+ trades each), so one market direction cannot pass it.
+Promotion gate (all must hold): enough calendar days + closed trades, average R after fees above 0, above its
+control, and above 0 in both rising and falling BTC weeks — so one market direction cannot pass it.
+Dec 2026: days/n lowered (7 / 30 / 8) so candidate tracks can surface in about a week, not a month.
 """
 from __future__ import annotations
 
@@ -46,7 +47,7 @@ CONTROL = {"swing": "swing_mirror", "swing_2h": "swing_2h_mirror", "impulse_foll
            "stop_reverse_2r": "stop_same_side_2r", "stop_reverse_15r": "stop_same_side_2r",
            "fed_reaction": "fed_fade", "news_event_template": "news_event_template_ctrl",
            "risk_radar_paper": "risk_radar_paper_ctrl"}
-GATE = {"days": 28, "n": 100, "n_each_week_kind": 20}
+GATE = {"days": 7, "n": 30, "n_each_week_kind": 8}
 EXIT_OF = {"swing": "swing", "swing_mirror": "swing", "swing_2h": "swing", "swing_2h_mirror": "swing",
            "swing_flip": "swing", "swing_flip_hold": "swing",
            "impulse_follow": "fixed", "impulse_fade": "fixed", "impulse_ai": "fixed", "swing_ratchet": "ratchet", "intraday_pick": "fixed",
