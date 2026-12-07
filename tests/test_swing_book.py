@@ -17,12 +17,14 @@ LAKE = Path("data/lake/um/klines/BTCUSDT/1m")
 class TestSpecs(unittest.TestCase):
     def test_default_specs_are_the_validated_4h_and_8h_sets_in_priority_order(self):
         specs = sb.parse_specs(sb.DEFAULT_SPECS)
-        self.assertEqual([(tf, s) for tf, s, _ in specs[:4]],
-                         [("4h", "vol_breakout"), ("4h", "keltner_break"), ("4h", "donchian"), ("4h", "ichimoku")])
-        self.assertEqual([(tf, s) for tf, s, _ in specs[4:]],
+        self.assertEqual([(tf, s) for tf, s, _ in specs[:5]],
+                         [("4h", "vol_breakout"), ("4h", "keltner_break"), ("4h", "donchian"),
+                          ("4h", "ichimoku"), ("4h", "breakout_retest")])
+        self.assertEqual([(tf, s) for tf, s, _ in specs[5:]],
                          [("8h", "keltner_break"), ("8h", "vol_breakout"), ("8h", "donchian"), ("8h", "ichimoku")])
         self.assertEqual(specs[0][2], {"z": 3.0})
-        self.assertEqual(specs[4][2], {"k": 2.0})
+        self.assertEqual(specs[4][2], {"n": 20})
+        self.assertEqual(specs[5][2], {"k": 2.0})
         self.assertEqual(sb.timeframes(specs), ["4h", "8h"])
         self.assertNotIn("12h", sb.timeframes(specs))          # Ichimoku failed its 12h null test
 

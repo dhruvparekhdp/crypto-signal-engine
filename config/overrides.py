@@ -327,6 +327,26 @@ FIELDS: tuple[Field, ...] = (
           "takes a live slot), daily loss limit, leverage rule, whole Delta contracts and Delta's rupee rate - and none of the "
           "extra paper blocks (losing-streak pause, side-risk cap, strategy pause, floor). Live only copies trades paper "
           "opens, so a paper-only block also stopped live.", kind="bool"),
+    Field("swing_regime_filter", "signals", "Regime filter (wild-market gate)",
+          "on = skip swing opens when BTC 30d vol rank is too high. shadow = tag only, still trade. off = ignore.",
+          kind="choice", choices=("on", "shadow", "off")),
+    Field("swing_regime_vol_rank_max", "signals", "Regime: max BTC vol rank",
+          "Skip (when filter is on) if BTC 30-day vol percentile vs prior year is above this. "
+          "Default 0.67. Temporary test: 0.80 through end of Dec 2026, then revert.",
+          kind="float", lo=0.50, hi=0.99),
+    Field("swing_weak_specs", "signals", "Half-risk swing specs",
+          "Comma list like 4h@ichimoku,8h@ichimoku. Those specs trade at swing_weak_spec_factor until trusted. "
+          "Empty = all live specs use full risk.",
+          kind="str"),
+    Field("swing_weak_spec_factor", "signals", "Weak-spec risk factor",
+          "Multiply risk by this for specs listed in swing_weak_specs (unless status=trusted).",
+          kind="float", lo=0.25, hi=1.0),
+    Field("swing_promote_min_trades", "signals", "Promote after N forward trades",
+          "Incubating → trusted once a spec has this many forward trades and mean R clears the t-line.",
+          kind="int", lo=5, hi=100),
+    Field("swing_candidate_strategies", "signals", "Paper-only candidate strategies",
+          "Scanned like swing specs but never open the paper wallet / Delta. Feed the candidates book.",
+          kind="str"),
     Field("delta_testnet_mirror", "delta", "Also copy trades to the demo account",
           "ON = every paper swing trade is also placed on the Delta demo (fake money) while live runs, for testing. "
           "The kill switch does not stop the demo.", kind="bool"),
@@ -501,7 +521,10 @@ MAIN_SECTIONS: dict[str, tuple[str, ...]] = {
                              "delta_india_min_wallet_inr", "delta_india_min_leverage", "delta_india_round_up_risk_pct",
                              "delta_live_coins",
                              "delta_testnet_mirror"),
-    "Paper book": ("paper_mirrors_live", "paper_open_families", "swing_extra_symbols"),
+    "Paper book": ("paper_mirrors_live", "paper_open_families", "swing_extra_symbols",
+                   "swing_regime_filter", "swing_regime_vol_rank_max",
+                   "swing_weak_specs", "swing_weak_spec_factor", "swing_promote_min_trades",
+                   "swing_candidate_strategies"),
     "News & AI": ("event_blackout_enabled", "news_sentiment_enabled", "event_monitor_enabled",
                   "move_attribution_enabled", "groq_postmortem_enabled"),
 }
