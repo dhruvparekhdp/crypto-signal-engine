@@ -126,10 +126,11 @@ async def test_spec_is_promoted_after_enough_good_forward_trades_only():
     async with sm() as s:
         await reg.sync(s, [("4h", "donchian", {"n": 100})])
         await reg.stamp_live_from(s, "4h@donchian", T0)
-        good = [_trade(2 if i % 2 else -1, i) for i in range(29)]          # mean +0.5R but only 29 trades
-        assert await reg.check_promotions(s, good) == []
-        good.append(_trade(2, 30))
-        msgs = await reg.check_promotions(s, good)
+        # Explicit min_trades=12 (live default). Mostly winners so t clears 1.645.
+        good = [_trade(2 if i % 2 == 0 else -1, i) for i in range(11)]       # 11 trades only
+        assert await reg.check_promotions(s, good, min_trades=12) == []
+        good.append(_trade(2, 12))
+        msgs = await reg.check_promotions(s, good, min_trades=12)
         assert len(msgs) == 1 and (await reg.load(s))["4h@donchian"].status == "trusted"
 
 

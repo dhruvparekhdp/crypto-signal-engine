@@ -207,7 +207,12 @@ class Settings(BaseSettings):
     # them. 2h passed the lab rule fixed before the run (net >= +0.10R in 2021-24 and 2025-26, 100+ trades each):
     # Donchian +0.133 / +0.123R, Keltner +0.179 / +0.162R, vol breakout +0.164 / +0.139R (2h Ichimoku and every 1h
     # spec failed). Timeframes already traded live are ignored here.
-    swing_candidate_strategies: str = "2h@vol_breakout:z=3.0,2h@keltner_break:k=2.5,2h@donchian:n=100"
+    # Paper-only incubator (never Delta / paper wallet until promoted). Expanded Dec 2026:
+    # keep 2h breakouts + add 4h pullback / retest / TSMOM so the candidate book fills faster.
+    swing_candidate_strategies: str = (
+        "2h@vol_breakout:z=3.0,2h@keltner_break:k=2.5,2h@donchian:n=100,"
+        "4h@trend_pullback,4h@breakout_retest:n=20,4h@tsmom:n=24"
+    )
     swing_scan_seconds: int = 300
     # Several trades on one coin (owner 28 Oct 2026: "switch it on with one rule it stops after 3 days, then we will
     # review"): up to swing_max_per_coin swing trades per coin, all the same direction, each from a different strategy
@@ -224,8 +229,9 @@ class Settings(BaseSettings):
     # variant F): median 12-month x2.08, typical worst fall 23% vs 29% at flat 3%.
     swing_adaptive_risk: bool = True
     swing_risk_min: float = 0.01
-    # Specs whose random-entry test was inconclusive at N=579 (7 Oct) trade at this share of the risk
-    swing_weak_specs: str = "4h@ichimoku,8h@ichimoku"
+    # Specs that trade at a reduced risk share until trusted. Empty (Dec 2026): both Ichimoku
+    # specs cleared for full risk after the owner ended the half-risk review hold.
+    swing_weak_specs: str = ""
     swing_weak_spec_factor: float = 0.5
     swing_max_open: int = 0                   # 0 = no limit: free margin and leverage decide how many fit
     swing_max_leverage: float = 10.0          # a ceiling: each trade uses the lowest leverage its margin needs
@@ -238,8 +244,9 @@ class Settings(BaseSettings):
     # and a spec pauses when its forward drawdown passes factor x its own 5-year backtest worst (0 = alarm off).
     swing_registry: bool = True
     swing_dd_alarm_factor: float = 1.0
-    # Roadmap F-3: incubating -> trusted after this many forward trades with forward mean R > 0 at t >= line
-    swing_promote_min_trades: int = 30
+    # Roadmap F-3: incubating -> trusted. Dec 2026: 12 trades (was 30) so a busy week can promote
+    # without waiting a calendar month; t-line still one-sided ~95% on mean R > 0.
+    swing_promote_min_trades: int = 12
     swing_promote_t: float = 1.645
     # Profit lock on open swing trades (owner, 12 Oct 2026): off | be | trail. Chosen by scripts/run_lab lock_* exits.
     # 13 Oct backtest (data/lab/smart_exits_results.json): ladder = same returns as no lock (24m x3.96), smaller falls
@@ -695,6 +702,23 @@ class Settings(BaseSettings):
     crypto_volume_spike_enabled: bool = True
     crypto_htf_filter_enabled: bool = True
     binance_oi_enabled: bool = True
+    # When true, GET / redirects to the OB Flow Terminal instead of /command.
+    # Off by default so the four-hub portal stays primary until cutover (Sprint 15).
+    ob_primary_at_root: bool = False
+    # OB terminal: nightly 50d range baselines (Binance daily klines). Off by default.
+    ob_baselines_job_enabled: bool = False
+    # OB terminal: 1m flow snapshots for /api/v1/flow/replay. Off by default.
+    ob_flow_snapshot_enabled: bool = False
+    # OB terminal: sync detected 5m zones into ob_zones. Off by default.
+    ob_zones_sync_enabled: bool = False
+    # OB terminal: Binance USD-M aggTrade + depth20@100ms (split WS URLs). Off by default.
+    ob_binance_futures_ws_enabled: bool = False
+    ob_binance_futures_ws_max_symbols: int = 40
+    # Optional mark/funding on /market/stream (REST klines already poll spot depth).
+    ob_binance_futures_mark_price_enabled: bool = False
+    # OB terminal: Bybit V5 linear tickers WS for live OI + funding. Off by default.
+    ob_bybit_oi_ws_enabled: bool = False
+    ob_bybit_oi_ws_max_symbols: int = 40
     orderflow_enabled: bool = True
     high_conviction_only: bool = False
     # Research phases 2-3 (27 Sep): Binance's free public liquidation and
