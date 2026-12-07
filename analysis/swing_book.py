@@ -39,9 +39,12 @@ REWARD_RISK = 3.0
 MIN_STOP_PCT = 0.003
 MAX_STOP_PCT = 0.08
 DEFAULT_SPECS = ("4h@vol_breakout:z=3.0,4h@keltner_break:k=2.5,4h@donchian:n=100,4h@ichimoku,"
+                 "4h@breakout_retest:n=20,"
                  "8h@keltner_break:k=2.0,8h@vol_breakout:z=3.0,8h@donchian:n=100,8h@ichimoku")
 # 8h joined after its own null test (all four beat random entries, p < 0.04) and 2.5x slippage stress.
 # 12h is not live: Ichimoku failed its null test there (p = 0.17).
+# 4h breakout_retest n=20 joined Dec 2026 after beating pullback/tsmom n=24 on the live ladder
+# (expectancy +0.098R, null z≈3.6 vs random entries).
 
 
 class SpecError(ValueError):
