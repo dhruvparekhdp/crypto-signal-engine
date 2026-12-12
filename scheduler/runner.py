@@ -297,6 +297,7 @@ class AppRunner:
         self.klines = BinanceKlines(self.crypto_store)
         self.delta_market = DeltaMarket(self.crypto_store)
         from collectors.delta_ws import DeltaWSCollector
+        from collectors.market_intel import MarketIntelCollector
         self.delta_ws = DeltaWSCollector(self.crypto_store)        # real-time Delta prices (18 Oct 2026)
         self.twelvedata_ws = TwelveDataWSCollector(self.commodity_store)
         self.cryptopanic = CryptoPanicCollector()
@@ -327,6 +328,13 @@ class AppRunner:
         self._swing_last: dict[str, dict] = {}
         self._regime_daily: dict[str, tuple] = {}     # symbol -> (UTC day, Bars of closed daily bars)
         self._regime_now: dict = {}
+        self._swing_scan_last_ok: float | None = None
+        self._swing_scan_errors: int = 0
+        self._paper_tick_last_ok: float | None = None
+        self._paper_tick_errors: int = 0
+        self._watchdog_last_alert_at: float = 0.0
+        self._watchdog_was_stuck: bool = False
+        self.market_intel = MarketIntelCollector()
         # Mirror review (27 Sep): primary+mirror candidate pairs held between
         # AI reviews while settings.mirror_review_enabled is on, keyed by
         # the primary candidate's round-0 crypto_signal_log id. Empty and
@@ -736,6 +744,19 @@ class AppRunner:
                                  r=round(pos.r_multiple(current_price), 2),
                                  new_target=pos.target_price, new_stop=pos.stop_price)
 
+                    if swing and settings.swing_partial_tp_r > 0 and not pos.partial_closed and current_price > 0:
+                        if pos.r_multiple(current_price) >= settings.swing_partial_tp_r:
+                            from analysis.paper_cycle import fees_for
+                            credit, p_net = pos.scale_out_tp1(current_price, fees_for(pos.symbol))
+                            if credit > 0:
+                                wallet += credit
+                                self._tick_notes.append(
+                                    f"partial TP (50% at {pos.r_multiple(current_price):.2f}R): "
+                                    f"net ₹{p_net:+.2f}, stop -> breakeven"
+                                )
+                                log.info("paper_trade_partial_tp", symbol=pos.symbol, net=round(p_net, 2),
+                                         wallet=round(wallet, 2))
+
                     if swing and settings.swing_lock_mode != "off":
                         side_i = 1 if getattr(pos.side, "value", pos.side) == "long" else -1
                         if not pos.peak_price and (now - row.opened_at.replace(tzinfo=UTC)).total_seconds() > 600:
@@ -1073,7 +1094,11 @@ class AppRunner:
             # cache expires.
             from scheduler import cache
             cache.invalidate("paper_db_snapshot", "pipeline_db_read")
+            import time as _t
+            self._paper_tick_last_ok = _t.time()
+            self._paper_tick_errors = 0
         except Exception:
+            self._paper_tick_errors += 1
             log.exception("paper_trading_job_failed")
 
     async def _weekly_forward_report_job(self) -> None:
@@ -1350,7 +1375,7 @@ class AppRunner:
         self._regime_daily[symbol] = (day, b)
         return b
 
-    async def _regime_verdict(self, client, symbol: str, now_ms: int):
+    async def _regime_verdict(self, client, symbol: str, now_ms: int, direction: str | None = None):
         """analysis.regime_gate verdict for a swing signal, or None if the check is off or data is missing.
         Never raises: a failed fetch must not stop a signal."""
         mode = settings.swing_regime_filter
@@ -1363,8 +1388,10 @@ class AppRunner:
             v = regime_gate.judge(btc.c if btc is not None else None,
                                   coin.h if coin is not None else None, coin.l if coin is not None else None,
                                   coin.c if coin is not None else None,
-                                  settings.swing_regime_vol_rank_max, settings.swing_regime_adx_max)
-            self._regime_now = {"btc_vol_rank": v.btc_vol_rank, "mode": mode, "at": now_ms}
+                                  settings.swing_regime_vol_rank_max, settings.swing_regime_adx_max,
+                                  direction=direction,
+                                  allow_with_trend=settings.swing_regime_allow_with_trend)
+            self._regime_now = {"btc_vol_rank": v.btc_vol_rank, "btc_trend": v.btc_trend, "mode": mode, "at": now_ms}
             return v
         except Exception as e:  # noqa: BLE001
             log.warning("regime_check_failed", symbol=symbol, error=str(e)[:120])
@@ -1412,6 +1439,7 @@ class AppRunner:
             now_ms = int(now.timestamp() * 1000)
             from analysis.lab.data import INTERVAL_MS
             async with httpx.AsyncClient() as client:
+              await self._regime_verdict(client, "BTCUSDT", now_ms)
               for tf in sb.timeframes(specs + cand):
                 for sym in symbols:
                     try:
@@ -1447,8 +1475,26 @@ class AppRunner:
                         sig.sentiment_score = float(getattr(st, "sentiment_score", 0.0) or 0.0)
                     if sig is None:
                         log.info("swing_signal_stop_too_wide", symbol=sym, strategy=setup.strategy)
+                        if tf in live_tfs:
+                            from analysis.crypto_signal import CryptoSignal
+                            dist = sb.STOP_ATR * setup.atr
+                            raw_sig = CryptoSignal(
+                                symbol=setup.symbol.lower(),
+                                signal_type=f"swing_{setup.strategy}",
+                                direction="long" if setup.side > 0 else "short",
+                                trigger_description=f"{setup.strategy} {tf} stop > {sb.MAX_STOP_PCT * 100:.0f}%",
+                                confidence=0.8, current_price=price,
+                                target_price=price + setup.side * sb.REWARD_RISK * dist,
+                                stop_loss=price - setup.side * dist,
+                                edge_pct=0.0, stake_pct=0.0, timeframe=tf,
+                                sentiment_score=float(getattr(st, "sentiment_score", 0.0) or 0.0) if st else 0.0,
+                                indicators_summary=f"atr{tf}={setup.atr:.6g} bar_close={setup.close:.6g}",
+                                timestamp=now, trade_mode="swing", leverage_suggested=1.0,
+                            )
+                            log_id = await self._log_signal(raw_sig)
+                            await self._mark_skipped(log_id, "stop_too_wide")
                         continue
-                    verdict = await self._regime_verdict(client, sym, now_ms)
+                    verdict = await self._regime_verdict(client, sym, now_ms, direction=sig.direction)
                     sig.regime = verdict
                     if verdict is not None:
                         sig.indicators_summary = f"{sig.indicators_summary} | {verdict.tag()}"
@@ -1474,7 +1520,11 @@ class AppRunner:
                              price=price, stop=sig.stop_loss, target=sig.target_price,
                              regime=verdict.tag() if verdict is not None else "off",
                              rating=sig.rating["grade"], expected_r=sig.rating["expected_r"])
+            import time as _t
+            self._swing_scan_last_ok = _t.time()
+            self._swing_scan_errors = 0
         except Exception:
+            self._swing_scan_errors += 1
             log.exception("swing_scan_failed")
 
     async def _open_swing_signals(self, cstate, cycle, cfg, now, pcfg, repo, states) -> None:
@@ -1485,8 +1535,17 @@ class AppRunner:
         from analysis import swing_book as sb
         from analysis.paper_cycle import fees_for, spec_for, stop_out_costs
         from analysis.paper_trading import Side, open_position
-        # strongest strategy/coin first, so the limited slots go to the best of signals that arrive together
-        sigs = sorted(self._pending_swing, key=lambda s_: -sb.priority(s_.signal_type, s_.timeframe, s_.symbol))
+        # strongest strategy/coin + relative-strength momentum first
+        btc_st = states.get("btcusdt")
+        btc_chg = getattr(btc_st, "price_change_24h_pct", None) if btc_st is not None else None
+
+        def _rank_key(s_):
+            st_ = states.get(s_.symbol)
+            chg_ = getattr(st_, "price_change_24h_pct", None) if st_ is not None else None
+            return -(sb.priority(s_.signal_type, s_.timeframe, s_.symbol)
+                     + sb.rel_strength_bonus(s_.direction, chg_, btc_chg))
+
+        sigs = sorted(self._pending_swing, key=_rank_key)
         self._pending_swing.clear()
         excluded = {x.strip().lower() for x in settings.swing_exclude_symbols.split(",") if x.strip()}
         closed = sorted([t for t in await repo.get_cycle_trades(cycle.id)
@@ -1605,6 +1664,13 @@ class AppRunner:
             trusted = reg_row is not None and reg_row.status == "trusted"
             risk = settings.delta_india_risk_pct if mirror else sb.risk_for(sig.signal_type, sig.timeframe, dd, streak,
                                                                              trusted)
+            if settings.swing_conviction_sizing and not mirror:
+                mi = getattr(self, "market_intel", None)
+                mult, _conv_why = sb.conviction_multiplier(
+                    sig.direction, mi.latest if mi is not None else None,
+                    float(getattr(sig, "sentiment_score", 0.0) or 0.0),
+                )
+                risk = max(min(settings.swing_risk_min, settings.swing_risk_pct), min(settings.swing_risk_pct * 1.25, risk * mult))
             usdt_inr = pcfg.usdt_inr
             if mirror:
                 from execution.delta_book import MIN_STOP_FRAC, leverage_for, liquidation_distance
@@ -3312,6 +3378,127 @@ class AppRunner:
         except Exception:
             log.exception("snapshot_labelling_failed")
 
+    async def _market_intel_job(self) -> None:
+        """Every 15m: refresh free cross-venue intel (Fear & Greed, Binance L/S & Taker, Hyperliquid)."""
+        try:
+            states = await self.crypto_store.get_all()
+            delta_px = {st.symbol.upper(): st.current_price for st in states if st.current_price > 0}
+            await self.market_intel.refresh(delta_prices=delta_px)
+        except Exception:  # noqa: BLE001
+            log.exception("market_intel_job_failed")
+
+    async def _check_stuck_and_alert(self, states=None, priced: int | None = None) -> list[str]:
+        """Detect if the trading engine is stuck or idle (stale feeds, failing jobs, or no trades for too long)
+        and send periodic Telegram alerts so the owner can review in real time."""
+        import time as _t
+        from collections import Counter
+        now_ts = _t.time()
+        issues: list[str] = []
+
+        if states is not None and len(states) > 0 and priced == 0:
+            issues.append("No symbols have a live price (feed disconnected or empty)")
+        if getattr(settings, "delta_only_mode", False) and getattr(settings, "delta_ws_enabled", True):
+            dws = getattr(self, "delta_ws", None)
+            if dws is not None and not getattr(dws, "connected", True):
+                issues.append("Delta WebSocket is disconnected")
+        elif getattr(settings, "binance_klines_enabled", True) and self.klines.last_success is not None:
+            age_s = (datetime.now(UTC) - self.klines.last_success).total_seconds()
+            if age_s > 600:
+                issues.append(f"Binance klines stale ({age_s / 60:.0f}m old)")
+
+        if settings.swing_enabled:
+            if self._swing_scan_errors >= 2:
+                issues.append(f"Swing scan failing ({self._swing_scan_errors} consecutive errors)")
+            elif self._swing_scan_last_ok is not None:
+                stale_s = now_ts - self._swing_scan_last_ok
+                if stale_s > max(3 * settings.swing_scan_seconds, 1800):
+                    issues.append(f"Swing scan stalled ({stale_s / 60:.0f}m since last run)")
+
+        if settings.paper_trading_enabled:
+            if self._paper_tick_errors >= 3:
+                issues.append(f"Paper trading tick failing ({self._paper_tick_errors} consecutive errors)")
+            elif self._paper_tick_last_ok is not None:
+                stale_s = now_ts - self._paper_tick_last_ok
+                if stale_s > max(6 * settings.paper_tick_interval_seconds, 600):
+                    issues.append(f"Paper trading tick stalled ({stale_s / 60:.0f}m since last run)")
+
+        skip_summary = ""
+        if settings.paper_trading_enabled and settings.watchdog_no_trade_hours > 0:
+            try:
+                async with AsyncSessionFactory() as session:
+                    repo = Repository(session)
+                    cycle = await repo.get_running_cycle()
+                    if cycle is not None:
+                        open_pos = await repo.get_open_positions(cycle.id)
+                        if not open_pos:
+                            trades = await repo.get_cycle_trades(cycle.id, limit=20)
+                            times = [t.opened_at for t in trades if getattr(t, "opened_at", None) is not None]
+                            last_open = max(times) if times else getattr(cycle, "started_at", None)
+                            if last_open is not None:
+                                last_open_naive = last_open.replace(tzinfo=None) if last_open.tzinfo else last_open
+                                idle_h = (datetime.now(UTC).replace(tzinfo=None) - last_open_naive).total_seconds() / 3600.0
+                                if idle_h >= settings.watchdog_no_trade_hours:
+                                    issues.append(f"No trades opened in {idle_h:.1f}h (0 open positions)")
+                                    sigs = await repo.crypto_signals_between(1, 0)
+                                    sw = [s for s in sigs if str(getattr(s, "signal_type", "")).startswith("swing_")]
+                                    if sw:
+                                        reasons = Counter((getattr(s, "skip_reason", "") or "taken") for s in sw)
+                                        top = ", ".join(f"{k}: {v}" for k, v in reasons.most_common(4))
+                                        skip_summary = f"Last 24h swing signals ({len(sw)}): {top}"
+                                    else:
+                                        skip_summary = "Last 24h swing signals: 0 fired"
+            except Exception as e:  # noqa: BLE001
+                log.warning("watchdog_db_check_failed", error=str(e)[:120])
+
+        if issues:
+            log.warning("watchdog_stuck", issues=issues)
+            interval_s = max(60, int(settings.watchdog_alert_interval_minutes) * 60)
+            if settings.watchdog_telegram_enabled and (now_ts - self._watchdog_last_alert_at >= interval_s):
+                reg = self._regime_now or {}
+                reg_line = ""
+                if reg.get("btc_vol_rank") is not None:
+                    reg_line = (f"\nRegime: BTC vol rank <b>{reg['btc_vol_rank']:.2f}</b> "
+                                f"(max {settings.swing_regime_vol_rank_max:.2f})"
+                                + (f" · BTC trend <b>{reg['btc_trend']}</b>" if reg.get("btc_trend") else ""))
+                mi = getattr(self, "market_intel", None)
+                mi_latest = mi.latest if mi is not None else {}
+                mi_line = ""
+                if mi_latest:
+                    parts = []
+                    fg = mi_latest.get("fear_greed") or {}
+                    if fg.get("value") is not None:
+                        parts.append(f"F&G {fg['value']} ({fg.get('label', '')})")
+                    btc_b = (mi_latest.get("binance") or {}).get("BTCUSDT") or {}
+                    if btc_b.get("long_short_ratio"):
+                        parts.append(f"BTC L/S {btc_b['long_short_ratio']:.2f}")
+                    if btc_b.get("taker_buy_sell_ratio"):
+                        parts.append(f"Taker B/S {btc_b['taker_buy_sell_ratio']:.2f}")
+                    if parts:
+                        mi_line = "\nIntel: " + " · ".join(parts)
+                msg = (
+                    "⚠️ <b>Engine Watchdog: System Stuck / Idle</b>\n"
+                    + "\n".join(f"• {i}" for i in issues)
+                    + (f"\n{skip_summary}" if skip_summary else "")
+                    + reg_line
+                    + mi_line
+                )
+                try:
+                    await self.notifier.send_text(msg, parse_mode=ParseMode.HTML)
+                    self._watchdog_last_alert_at = now_ts
+                    self._watchdog_was_stuck = True
+                except Exception:  # noqa: BLE001
+                    pass
+        elif self._watchdog_was_stuck:
+            self._watchdog_was_stuck = False
+            self._watchdog_last_alert_at = 0.0
+            if settings.watchdog_telegram_enabled:
+                try:
+                    await self.notifier.send_text("✅ <b>Engine Watchdog: Recovered</b>\nTrading loop and feeds are healthy.",
+                                                  parse_mode=ParseMode.HTML)
+                except Exception:  # noqa: BLE001
+                    pass
+        return issues
+
     async def _heartbeat_job(self) -> None:
         # Symbols carrying a live price, not symbols merely on the watchlist:
         # a watchlist entry no feed has answered for is the failure this line
@@ -3328,6 +3515,7 @@ class AppRunner:
             coindcx_failures=self.coindcx._consecutive_failures,
             coingecko_failures=self.coingecko._consecutive_failures,
         )
+        await self._check_stuck_and_alert(states=states, priced=priced)
 
     async def _crypto_analysis_job(self) -> None:
         """Run crypto signal detection across all symbols in the watchlist."""
@@ -4001,14 +4189,14 @@ class AppRunner:
         import pandas as pd
 
         from analysis.instruments import spec_for
+        from analysis.v2_backtest import ExecConfig
         from analysis.v2_setups import V2Config
         from analysis.v2_shadow import step
         from collectors.v2_feed import fetch_frames, fetch_funding
 
-        cfg = V2Config(session_filter=settings.session_filter_enabled,
-                       session_start_utc=settings.session_start_utc,
-                       session_end_utc=settings.session_end_utc,
-                       weekdays_only=settings.session_weekdays_only)
+        # 4h structure + 1h triggers (15m/5m lost -1640R across 4575 shadow trades)
+        cfg = V2Config(session_filter=False, trigger_minutes=60, structure_minutes=240)
+        ex = ExecConfig(entry_bars=6, time_stop_bars=48)
         now = pd.Timestamp.now("UTC").tz_localize(None)
         new_total = closed = 0
         try:
@@ -4023,14 +4211,15 @@ class AppRunner:
             all_cands: list = []
             all_updates: list[tuple[int, dict]] = []
             for sym in symbols:
-                frames = await fetch_frames(sym)
-                if frames["5m"].empty:
+                frames = await fetch_frames(sym, intervals=("1h", "4h", "1d"))
+                if frames["1h"].empty:
                     continue
                 funding = await fetch_funding(sym)
                 # CPU work; off the event loop so the paper tick and the web
                 # pages never wait on it. No DB session is open while it runs.
                 cands, updates = await asyncio.to_thread(
-                    step, sym, frames, funding, open_by_symbol.get(sym, []), now, cfg)
+                    step, sym, frames, funding, open_by_symbol.get(sym, []), now, cfg, ex,
+                    70, "1h", "4h")
                 all_cands.extend(cands)
                 all_updates.extend((u.row_id, u.fields) for u in updates)
 
@@ -4540,6 +4729,12 @@ class AppRunner:
                 symbols = await repo.seed_crypto_watchlist_if_empty(
                     settings.crypto_watchlist_seed.split(",")
                 )
+                existing = {s.lower() for s in symbols}
+                for extra in (x.strip().lower() for x in (settings.swing_extra_symbols or "").split(",") if x.strip()):
+                    if extra not in existing:
+                        await repo.add_crypto_watchlist_symbol(extra)
+                        symbols.append(extra)
+                        existing.add(extra)
             await self.crypto_store.seed(symbols)
             log.info("crypto_watchlist_loaded", count=len(symbols))
         except Exception:
@@ -4592,6 +4787,14 @@ class AppRunner:
             "interval",
             minutes=10,
             id="heartbeat",
+        )
+        self.scheduler.add_job(
+            self._market_intel_job,
+            "interval",
+            minutes=15,
+            id="market_intel",
+            max_instances=1,
+            next_run_time=datetime.now(UTC) + timedelta(seconds=10),
         )
         # Paper trading simulator — dynamic tick job managed via database PaperTradingConfig
         self.scheduler.add_job(

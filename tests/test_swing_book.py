@@ -17,14 +17,16 @@ LAKE = Path("data/lake/um/klines/BTCUSDT/1m")
 class TestSpecs(unittest.TestCase):
     def test_default_specs_are_the_validated_4h_and_8h_sets_in_priority_order(self):
         specs = sb.parse_specs(sb.DEFAULT_SPECS)
-        self.assertEqual([(tf, s) for tf, s, _ in specs[:5]],
-                         [("4h", "vol_breakout"), ("4h", "keltner_break"), ("4h", "donchian"),
-                          ("4h", "ichimoku"), ("4h", "breakout_retest")])
-        self.assertEqual([(tf, s) for tf, s, _ in specs[5:]],
+        self.assertEqual([(tf, s) for tf, s, _ in specs[:7]],
+                         [("4h", "breakout_confirmed"), ("4h", "keltner_break"), ("4h", "vol_breakout"),
+                          ("4h", "donchian"), ("4h", "ichimoku"), ("4h", "breakout_retest"),
+                          ("4h", "regime_switch")])
+        self.assertEqual([(tf, s) for tf, s, _ in specs[7:]],
                          [("8h", "keltner_break"), ("8h", "vol_breakout"), ("8h", "donchian"), ("8h", "ichimoku")])
-        self.assertEqual(specs[0][2], {"z": 3.0})
-        self.assertEqual(specs[4][2], {"n": 20})
-        self.assertEqual(specs[5][2], {"k": 2.0})
+        self.assertEqual(specs[0][2], {"k": 2.0, "n": 55})
+        self.assertEqual(specs[2][2], {"z": 3.0})
+        self.assertEqual(specs[5][2], {"n": 20})
+        self.assertEqual(specs[7][2], {"k": 2.0})
         self.assertEqual(sb.timeframes(specs), ["4h", "8h"])
         self.assertNotIn("12h", sb.timeframes(specs))          # Ichimoku failed its 12h null test
 
@@ -125,6 +127,14 @@ class TestLevels(unittest.TestCase):
         self.assertEqual((sig.trade_mode, sig.signal_type, sig.direction, sig.timeframe), ("swing", "swing_keltner_break", "short", "4h"))
         self.assertAlmostEqual(sig.stop_loss, 63000.0)
         self.assertAlmostEqual(sig.target_price, 51000.0)
+
+    def test_rel_strength_bonus_and_conviction_multiplier(self):
+        self.assertGreater(sb.rel_strength_bonus("short", -8.0, -2.0), 0)
+        self.assertLess(sb.rel_strength_bonus("long", -8.0, -2.0), 0)
+        intel = {"binance": {"BTCUSDT": {"long_short_ratio": 1.9, "taker_buy_sell_ratio": 0.8}}}
+        mult, why = sb.conviction_multiplier("short", intel, sentiment_score=-0.4)
+        self.assertEqual(mult, 1.25)
+        self.assertIn("crowded_long", why)
 
 
 class TestSizing(unittest.TestCase):

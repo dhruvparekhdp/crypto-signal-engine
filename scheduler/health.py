@@ -59,6 +59,7 @@ async def _api_status(runner, request: web.Request) -> web.Response:
         text=json.dumps({
             "uptime_seconds": uptime,
             "symbols_tracked": count,
+            "market_intel": getattr(getattr(runner, "market_intel", None), "latest", {}),
             **status,
         }),
         content_type="application/json",
@@ -1270,6 +1271,7 @@ async def _api_swing(runner, request: web.Request) -> web.Response:
         "regime_filter": await _swing_regime_section(runner, trades, rs),
         "registry": await _swing_registry_section(trades),
         "shortfall": await _swing_shortfall_section(getattr(cycle, "id", None)),
+        "market_intel": getattr(getattr(runner, "market_intel", None), "latest", {}),
     })
 
 

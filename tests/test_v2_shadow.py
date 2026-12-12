@@ -50,6 +50,16 @@ class TestShadowStep(unittest.TestCase):
         self.assertEqual(step("x", {"5m": pd.DataFrame()}, None, [], pd.Timestamp.now()),
                          ([], []))
 
+    def test_4h_mode_accepts_1h_and_4h_frames(self):
+        from analysis.v2_backtest import ExecConfig
+        from analysis.v2_setups import V2Config
+        cfg = V2Config(session_filter=False, trigger_minutes=60, structure_minutes=240)
+        ex = ExecConfig(entry_bars=6, time_stop_bars=48)
+        frames = {"1h": self.k15, "4h": self.k4h, "1d": self.k1d}
+        new, updates = step("x", frames, None, [], self.k15["ts"].iloc[-1], cfg, ex, 70, "1h", "4h")
+        self.assertIsInstance(new, list)
+        self.assertEqual(updates, [])
+
 
 if __name__ == "__main__":
     unittest.main()

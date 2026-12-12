@@ -14,6 +14,8 @@ _BULLISH_KEYWORDS = {
     "etf": 0.3, "inflow": 0.4, "partnership": 0.3, "adoption": 0.4, "breakout": 0.4,
     "all-time high": 0.5, "ath": 0.5, "upgrade": 0.3, "cut": 0.3, "easing": 0.3,
     "expansion": 0.3, "buy": 0.3, "staking": 0.2, "integration": 0.3,
+    "rate cut": 0.4, "dovish": 0.4, "etf inflow": 0.5, "institutional": 0.3,
+    "accumulation": 0.3, "short squeeze": 0.4, "treasury": 0.2,
 }
 
 _BEARISH_KEYWORDS = {
@@ -21,6 +23,8 @@ _BEARISH_KEYWORDS = {
     "lawsuit": -0.5, "sec": -0.3, "ban": -0.6, "liquidation": -0.5, "outflow": -0.4,
     "fraud": -0.7, "investigation": -0.4, "scam": -0.6, "insolvent": -0.8,
     "war": -0.5, "escalation": -0.4, "sanction": -0.4, "hike": -0.3, "inflation": -0.3,
+    "rate hike": -0.4, "hawkish": -0.4, "etf outflow": -0.5, "tariff": -0.4,
+    "default": -0.5, "liquidation cascade": -0.6, "depeg": -0.7, "bankrupt": -0.7,
 }
 
 

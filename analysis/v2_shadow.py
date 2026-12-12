@@ -37,18 +37,19 @@ def row_to_candidate(row) -> Candidate:
 
 def step(symbol: str, frames: dict, funding, open_rows: list, now: pd.Timestamp,
          cfg: V2Config = V2Config(), ex: ExecConfig = ExecConfig(),
-         fresh_minutes: int = 10) -> tuple[list[Candidate], list[ShadowUpdate]]:
-    k5 = frames.get("5m")
-    if k5 is None or k5.empty:
+         fresh_minutes: int = 10,
+         trigger_tf: str = "5m", structure_tf: str = "15m") -> tuple[list[Candidate], list[ShadowUpdate]]:
+    k_trig = frames.get(trigger_tf)
+    if k_trig is None or k_trig.empty:
         return [], []
     updates: list[ShadowUpdate] = []
     still_open = False
     for row in open_rows:
         cand = row_to_candidate(row)
-        if cand.ts < k5["ts"].iloc[0]:
+        if cand.ts < k_trig["ts"].iloc[0]:
             updates.append(ShadowUpdate(row.id, {"status": "expired"}))
             continue
-        status, trade = resolve_one(cand, k5, ex)
+        status, trade = resolve_one(cand, k_trig, ex)
         if status == "cancelled":
             updates.append(ShadowUpdate(row.id, {"status": "cancelled"}))
         elif status == "closed":
@@ -60,14 +61,15 @@ def step(symbol: str, frames: dict, funding, open_rows: list, now: pd.Timestamp,
         else:
             still_open = True
             from analysis.v2_backtest import _arrays, _filled
-            ts, h, lo, _, _ = _arrays(k5)
+            ts, h, lo, _, _ = _arrays(k_trig)
             if row.status == "pending" and _filled(cand, ts, h, lo, ex):
                 updates.append(ShadowUpdate(row.id, {"status": "open"}))
     if still_open:
         return [], updates
     empty = pd.DataFrame(columns=["ts", "open", "high", "low", "close", "volume"])
-    k15, k4h, k1d = (frames.get(iv) if frames.get(iv) is not None else empty
-                     for iv in ("15m", "4h", "1d"))
-    cands = generate(symbol, k5, k15, k4h, k1d, funding, cfg)
+    k_struct = frames.get(structure_tf) if frames.get(structure_tf) is not None else empty
+    k4h = frames.get("4h") if frames.get("4h") is not None else empty
+    k1d = frames.get("1d") if frames.get("1d") is not None else empty
+    cands = generate(symbol, k_trig, k_struct, k4h, k1d, funding, cfg)
     fresh = [c for c in cands if c.ts >= now - pd.Timedelta(minutes=fresh_minutes)]
     return fresh[-1:], updates      # at most one new position per symbol per step

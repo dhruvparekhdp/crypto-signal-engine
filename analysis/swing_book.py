@@ -37,9 +37,10 @@ TF_MS = INTERVAL_MS[TF]
 STOP_ATR = 3.0
 REWARD_RISK = 3.0
 MIN_STOP_PCT = 0.003
-MAX_STOP_PCT = 0.08
-DEFAULT_SPECS = ("4h@vol_breakout:z=3.0,4h@keltner_break:k=2.5,4h@donchian:n=100,4h@ichimoku,"
-                 "4h@breakout_retest:n=20,"
+MAX_STOP_PCT = 0.12
+DEFAULT_SPECS = ("4h@breakout_confirmed:k=2.0;n=55,4h@keltner_break:k=1.5,"
+                 "4h@vol_breakout:z=3.0,4h@donchian:n=100,4h@ichimoku,"
+                 "4h@breakout_retest:n=20,4h@regime_switch:adx_split=18,"
                  "8h@keltner_break:k=2.0,8h@vol_breakout:z=3.0,8h@donchian:n=100,8h@ichimoku")
 # 8h joined after its own null test (all four beat random entries, p < 0.04) and 2.5x slippage stress.
 # 12h is not live: Ichimoku failed its null test there (p = 0.17).
@@ -412,8 +413,11 @@ def book_state(closed: list) -> tuple[float, int]:
 
 # Backtest R per trade after costs (5 years, scripts/mirror_analysis.py), used only to choose between signals
 # that arrive together: the open slots go to the strongest strategy and coin first.
-STRATEGY_R = {("vol_breakout", "4h"): 0.254, ("donchian", "4h"): 0.153, ("keltner_break", "4h"): 0.145,
-              ("ichimoku", "4h"): 0.131, ("keltner_break", "8h"): 0.294, ("vol_breakout", "8h"): 0.293,
+STRATEGY_R = {("breakout_confirmed", "4h"): 0.440, ("vol_breakout", "4h"): 0.254,
+              ("donchian", "4h"): 0.153, ("keltner_break", "4h"): 0.222,
+              ("ichimoku", "4h"): 0.131, ("regime_switch", "4h"): 0.140,
+              ("breakout_retest", "4h"): 0.098,
+              ("keltner_break", "8h"): 0.294, ("vol_breakout", "8h"): 0.293,
               ("donchian", "8h"): 0.283, ("ichimoku", "8h"): 0.191}
 COIN_R = {"SOL": 0.440, "LINK": 0.392, "DOGE": 0.328, "SUI": 0.298, "ADA": 0.272, "ETH": 0.215, "BNB": 0.206,
           "AVAX": 0.190, "BTC": 0.112, "XRP": 0.099, "LTC": 0.003, "BCH": -0.016}
@@ -597,3 +601,50 @@ def ladder_status(side: int, entry: float, init_stop: float, stop: float, peak: 
                     f"{init_stop:.6g} fires instantly") if confirm_min else "locked stop fires on touch",
         "worst_case_inr": round(worst, 2),
     }
+
+
+def rel_strength_bonus(direction: str, coin_change_24h: float | None, btc_change_24h: float | None) -> float:
+    """Small priority adjustment [-0.10, +0.10] favouring weak alts for shorts and strong alts for longs."""
+    if coin_change_24h is None or btc_change_24h is None:
+        return 0.0
+    rel = coin_change_24h - btc_change_24h
+    aligned = rel if direction == "long" else -rel
+    return max(-0.10, min(0.10, aligned / 100.0))
+
+
+def conviction_multiplier(direction: str, intel: dict | None, sentiment_score: float = 0.0) -> tuple[float, str]:
+    """Bounded risk multiplier [0.75, 1.25] from free derivatives positioning + news sentiment."""
+    score = 0.0
+    reasons: list[str] = []
+    if intel:
+        btc_b = (intel.get("binance") or {}).get("BTCUSDT") or {}
+        ls = btc_b.get("long_short_ratio")
+        if ls is not None and ls > 0:
+            if direction == "short" and ls >= 1.6:
+                score += 0.10
+                reasons.append(f"crowded_long(L/S={ls:.2f})")
+            elif direction == "long" and ls <= 0.75:
+                score += 0.10
+                reasons.append(f"crowded_short(L/S={ls:.2f})")
+            elif (direction == "long" and ls >= 1.8) or (direction == "short" and ls <= 0.65):
+                score -= 0.10
+                reasons.append(f"crowded_with_us(L/S={ls:.2f})")
+        tk = btc_b.get("taker_buy_sell_ratio")
+        if tk is not None and tk > 0:
+            if (direction == "long" and tk >= 1.15) or (direction == "short" and tk <= 0.85):
+                score += 0.08
+                reasons.append(f"taker_flow={tk:.2f}")
+            elif (direction == "long" and tk <= 0.80) or (direction == "short" and tk >= 1.25):
+                score -= 0.08
+                reasons.append(f"against_taker={tk:.2f}")
+    if sentiment_score >= 0.25 and direction == "long":
+        score += 0.07
+        reasons.append(f"news={sentiment_score:+.2f}")
+    elif sentiment_score <= -0.25 and direction == "short":
+        score += 0.07
+        reasons.append(f"news={sentiment_score:+.2f}")
+    elif (sentiment_score <= -0.35 and direction == "long") or (sentiment_score >= 0.35 and direction == "short"):
+        score -= 0.07
+        reasons.append(f"against_news={sentiment_score:+.2f}")
+    mult = max(0.75, min(1.25, 1.0 + score))
+    return round(mult, 3), (", ".join(reasons) if reasons else "neutral")

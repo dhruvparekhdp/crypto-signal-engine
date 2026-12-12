@@ -131,7 +131,7 @@ def compare_signals(symbol: str, tf: str, bar_opens: list[int], live: dict[int, 
         cell = {"symbol": symbol.upper(), "tf": tf, "bar_close": when, "live": _desc(a), "replay": _desc(b)}
         if not _same(a, b):
             if a is None and b is not None and sb.levels(b.close, b.side, b.atr) is None:
-                out.expected_skips.append({**cell, "why": "stop would be wider than 8%: the live scan skips it"})
+                out.expected_skips.append({**cell, "why": f"stop would be wider than {sb.MAX_STOP_PCT * 100:.0f}%: the live scan skips it"})
             elif a is None and scan_started_ms is not None and t + INTERVAL_MS[tf] < scan_started_ms:
                 out.expected_skips.append({**cell, "why": "before the engine's first scan of this coin"})
             else:

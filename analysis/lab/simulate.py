@@ -35,7 +35,7 @@ class ExitModel:
     rr: float = 2.0
     max_hold_min: int = 1440
     min_stop_pct: float = 0.003
-    max_stop_pct: float = 0.08
+    max_stop_pct: float = 0.12
     be_trigger_r: float | None = None      # arm break-even after this many R of profit
     trail_atr: float | None = None         # trail this many ATRs behind the best price once armed
     trail_after_r: float = 1.0

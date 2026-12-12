@@ -90,6 +90,8 @@ for _alias in ("XAUT", "PAXG"):
 DELTA_CONTRACT: dict[str, float] = {
     "BTC": 0.001, "ETH": 0.01, "SOL": 1.0, "XRP": 1.0, "BNB": 0.1, "ADA": 1.0, "DOGE": 100.0, "AVAX": 1.0,
     "LINK": 1.0, "SUI": 1.0, "TIA": 1.0, "XAUT": 0.001, "PAXG": 0.001,
+    "ZEC": 0.1, "AAVE": 1.0, "ENA": 1.0, "STRK": 100.0, "UNI": 1.0, "HYPE": 0.1, "XMR": 0.01,
+    "EDEN": 10.0, "INIT": 10.0, "EVAA": 1.0, "RIVER": 1.0, "NMR": 1.0,
 }
 
 

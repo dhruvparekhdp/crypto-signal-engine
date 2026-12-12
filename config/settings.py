@@ -202,8 +202,9 @@ class Settings(BaseSettings):
     swing_enabled: bool = True
     # Dec 2026 lab screen (live ladder exit, 2021→, 10 coins): breakout_retest n=20 beat pullback and
     # tsmom n=24 (+0.098R, CI 0.04–0.16, null z≈3.6) and is promoted onto the live 4h book.
-    swing_strategies: str = ("4h@vol_breakout:z=3.0,4h@keltner_break:k=2.5,4h@donchian:n=100,4h@ichimoku,"
-                             "4h@breakout_retest:n=20,"
+    swing_strategies: str = ("4h@breakout_confirmed:k=2.0;n=55,4h@keltner_break:k=1.5,"
+                             "4h@vol_breakout:z=3.0,4h@donchian:n=100,4h@ichimoku,"
+                             "4h@breakout_retest:n=20,4h@regime_switch:adx_split=18,"
                              "8h@keltner_break:k=2.0,8h@vol_breakout:z=3.0,8h@donchian:n=100,8h@ichimoku")
     # Paper-only incubator (never Delta / paper wallet until promoted). 2h breakouts stay; 4h pullback +
     # tsmom n=24 remain candidates after retest graduated.
@@ -262,6 +263,8 @@ class Settings(BaseSettings):
     # 0.32 / 0.42 -> 0.36 / 0.43, deepest drop 42 / 33% -> 50 / 35%. 0 = the old fixed 3R target.
     swing_trail_after_r: float = 3.0
     swing_trail_r: float = 1.0
+    swing_partial_tp_r: float = 2.0            # 0 = off; scale out 50% at 2R on paper swing trades, trail rest
+    swing_conviction_sizing: bool = True       # scale paper risk 0.75x-1.25x from market_intel + news sentiment
     # The target always rests on Delta (owner 30 Oct 2026: "keep 3r normal swing target only, increase when it reaches
     # 2.5R +"): every trade opens with the normal 3R target; once the best price is swing_target_chase_after_r R in
     # profit, the target stays swing_target_chase_gap_r R beyond the best price and only ever moves further out, so a
@@ -295,6 +298,10 @@ class Settings(BaseSettings):
     swing_regime_filter: str = "on"
     swing_regime_vol_rank_max: float = 0.67
     swing_regime_adx_max: float = 0.0          # 0 = trend check off: it blocked 10 of 12 coins in a trending week
+    swing_regime_allow_with_trend: bool = True # allow signals aligned with BTC daily EMA50 trend in wild markets
+    watchdog_telegram_enabled: bool = True
+    watchdog_alert_interval_minutes: int = 120 # re-alert on Telegram every N minutes while system is stuck/idle
+    watchdog_no_trade_hours: float = 24.0      # flag stuck when 0 open trades and no trade opened within N hours
     # Crypto signals arrive in same-direction clusters (97% of multi-signal bars), so several open trades are one
     # bet. Capping trades per direction did more for the backtested wallet than any risk level.
     swing_max_same_side: int = 0              # 0 = no limit (2 was the best backtest setting; see design notes)
@@ -302,7 +309,10 @@ class Settings(BaseSettings):
     swing_exclude_symbols: str = "BCHUSDT,LTCUSDT"
     # Coins the swing book trades beyond the original 12 (owner, 18 Oct 2026: gold and TIA, paper + demo first). They
     # must also be on the watchlist so prices are collected. Live trading is gated separately by delta_live_coins.
-    swing_extra_symbols: str = "XAUTUSDT,TIAUSDT"
+    swing_extra_symbols: str = (
+        "XAUTUSDT,TIAUSDT,PAXGUSDT,ZECUSDT,AAVEUSDT,ENAUSDT,STRKUSDT,UNIUSDT,HYPEUSDT,XMRUSDT,"
+        "EDENUSDT,INITUSDT,EVAAUSDT,RIVERUSDT,NMRUSDT"
+    )
     # Owner, 18 Oct 2026: "make paper cycle setup as same as delta live from leverage to all the options... remove other
     # blocking setting keep basic daily loss and one direction... no floor". On: paper swing trades use the live Delta
     # book's risk (delta_india_risk_pct, fixed), max open (delta_india_max_open, counted over live coins; a coin not on

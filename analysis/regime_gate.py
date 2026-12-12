@@ -39,11 +39,28 @@ def adx_series(h, l, c) -> np.ndarray:
     return F.adx(np.asarray(h, float), np.asarray(l, float), np.asarray(c, float))[0]
 
 
+def btc_daily_trend(btc_closes, ema_period: int = 50) -> str | None:
+    """Macro daily trend from closed BTC daily bars: 'long' if close > EMA, 'short' if close < EMA, else None."""
+    if btc_closes is None or len(btc_closes) < ema_period:
+        return None
+    c = np.asarray(btc_closes, float)
+    ema = F.ema(c, ema_period)[-1]
+    last = c[-1]
+    if np.isnan(ema) or np.isnan(last) or ema <= 0 or last <= 0:
+        return None
+    if last > ema:
+        return "long"
+    if last < ema:
+        return "short"
+    return None
+
+
 @dataclass
 class Verdict:
     btc_vol_rank: float | None
     coin_adx: float | None
     reasons: list = field(default_factory=list)
+    btc_trend: str | None = None
 
     @property
     def would_skip(self) -> bool:
@@ -72,22 +89,28 @@ def parse_tag(text: str) -> dict | None:
     return {"btc_vol_rank": num(m.group(1)), "coin_adx": num(m.group(2)), "would_skip": bool(reasons), "reasons": reasons}
 
 
-def judge(btc_closes, coin_h, coin_l, coin_c, vol_rank_max: float = VOL_RANK_MAX, adx_max: float = ADX_MAX) -> Verdict:
-    """Verdict from closed daily bars (oldest first). Missing history gives None for that input, never a skip."""
+def judge(btc_closes, coin_h, coin_l, coin_c, vol_rank_max: float = VOL_RANK_MAX, adx_max: float = ADX_MAX,
+          direction: str | None = None, allow_with_trend: bool = False) -> Verdict:
+    """Verdict from closed daily bars (oldest first). Missing history gives None for that input, never a skip.
+    When allow_with_trend is True and BTC is in a wild market (rank > vol_rank_max), signals aligned with
+    BTC's daily EMA50 trend are allowed so the book does not sit in cash during major directional moves."""
     rank = None
     if btc_closes is not None and len(btc_closes) >= 211:
         r = vol_rank_series(btc_closes)[-1]
         rank = None if np.isnan(r) else float(r)
+    trend = btc_daily_trend(btc_closes)
     adx = None
     if coin_c is not None and len(coin_c) >= 60:
         a = adx_series(coin_h, coin_l, coin_c)[-1]
         adx = None if np.isnan(a) else float(a)
     reasons = []
     if rank is not None and rank > vol_rank_max:
-        reasons.append("wild_market")
+        with_trend = bool(allow_with_trend and direction in ("long", "short") and trend is not None and direction == trend)
+        if not with_trend:
+            reasons.append("wild_market")
     if adx_max and adx is not None and adx > adx_max:
         reasons.append("strong_trend")
-    return Verdict(rank, adx, reasons)
+    return Verdict(rank, adx, reasons, btc_trend=trend)
 
 
 def shadow_scoreboard(signals: list[dict], trades: list[dict], match_minutes: float = 30.0) -> dict:

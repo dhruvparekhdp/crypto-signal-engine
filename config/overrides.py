@@ -334,6 +334,18 @@ FIELDS: tuple[Field, ...] = (
           "Skip (when filter is on) if BTC 30-day vol percentile vs prior year is above this. "
           "Default 0.67. Temporary test: 0.80 through end of Dec 2026, then revert.",
           kind="float", lo=0.50, hi=0.99),
+    Field("swing_regime_allow_with_trend", "signals", "Regime: allow with-trend in wild market",
+          "ON = when BTC volatility is high, still take signals aligned with BTC's daily EMA50 trend (e.g. shorts in a crash) while blocking counter-trend trades.",
+          kind="bool"),
+    Field("watchdog_telegram_enabled", "signals", "Watchdog: Telegram stuck alerts",
+          "ON = message Telegram at regular intervals whenever the engine is stuck or idle with no trades.",
+          kind="bool"),
+    Field("watchdog_alert_interval_minutes", "signals", "Watchdog: alert interval (minutes)",
+          "How often to re-send a Telegram alert while the engine remains stuck or idle.",
+          kind="int", lo=15, hi=1440),
+    Field("watchdog_no_trade_hours", "signals", "Watchdog: no-trade threshold (hours)",
+          "Alert when 0 positions are open and no trade has opened for this many hours.",
+          kind="float", lo=2.0, hi=168.0),
     Field("swing_weak_specs", "signals", "Half-risk swing specs",
           "Comma list like 4h@ichimoku,8h@ichimoku. Those specs trade at swing_weak_spec_factor until trusted. "
           "Empty = all live specs use full risk.",
@@ -522,7 +534,7 @@ MAIN_SECTIONS: dict[str, tuple[str, ...]] = {
                              "delta_live_coins",
                              "delta_testnet_mirror"),
     "Paper book": ("paper_mirrors_live", "paper_open_families", "swing_extra_symbols",
-                   "swing_regime_filter", "swing_regime_vol_rank_max",
+                   "swing_regime_filter", "swing_regime_vol_rank_max", "swing_regime_allow_with_trend",
                    "swing_weak_specs", "swing_weak_spec_factor", "swing_promote_min_trades",
                    "swing_candidate_strategies"),
     "News & AI": ("event_blackout_enabled", "news_sentiment_enabled", "event_monitor_enabled",
@@ -540,6 +552,7 @@ ADVANCED = frozenset({
     "binance_only_mode", "binance_klines_enabled", "binance_klines_seconds", "binance_ws_enabled",
     "binance_oi_enabled", "coindcx_enabled", "coingecko_enabled", "twelvedata_enabled", "db_retention_days",
     "intraday_min_confidence", "intraday_min_timeframe_minutes", "intraday_max_open", "intraday_margin_cap_frac",
+    "watchdog_telegram_enabled", "watchdog_alert_interval_minutes", "watchdog_no_trade_hours",
 })
 _MAIN_SECTION = {k: sec for sec, keys in MAIN_SECTIONS.items() for k in keys}
 _RANK = {k: i for keys in MAIN_SECTIONS.values() for i, k in enumerate(keys)}

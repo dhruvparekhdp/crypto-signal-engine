@@ -37,12 +37,12 @@ def _fire(side=1, atr=1.0, close=100.0):
 def test_a_missed_or_extra_live_signal_is_a_fault_and_a_too_wide_stop_is_not():
     sp = par.SignalParity()
     t1, t2, t3, t4 = (1_700_000_000_000 + i * H4 for i in range(4))
-    replay = {t1: _fire(), t2: None, t3: _fire(atr=4.0), t4: _fire()}   # t3: 3 x ATR 4 = 12% stop > 8% -> skipped
+    replay = {t1: _fire(), t2: None, t3: _fire(atr=4.5), t4: _fire()}   # t3: 3 x ATR 4.5 = 13.5% stop > 12% -> skipped
     live = {t1: ("donchian", 1), t2: ("donchian", -1)}                   # t2 fired live but not in the replay
     par.compare_signals("ETHUSDT", "4h", [t1, t2, t3, t4], live, replay, replay, replay, None, sp)
     close = lambda t: datetime.fromtimestamp((t + H4) / 1000, UTC).strftime("%d %b %H:%M")  # noqa: E731
     assert sp.compared == 4 and [f["bar_close"] for f in sp.faults] == [close(t2), close(t4)]
-    assert len(sp.expected_skips) == 1 and "wider than 8%" in sp.expected_skips[0]["why"]
+    assert len(sp.expected_skips) == 1 and "wider than 12%" in sp.expected_skips[0]["why"]
 
 
 def test_warmup_and_venue_gaps_are_reported_separately():

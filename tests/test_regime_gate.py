@@ -270,3 +270,25 @@ async def test_the_intraday_resolver_leaves_swing_signals_to_the_swing_replay():
     async with session_maker() as s:
         rows = {r.signal_type: r.outcome for r in await Repository(s).crypto_signals_between(1, 0)}
     assert rows == {"swing_donchian": "pending", "confluence": "won"}
+
+
+def test_wild_market_allows_with_trend_and_blocks_counter_trend():
+    calm = walk(400, 0.01, 1)
+    crash = walk(30, 0.08, 2, drift=-0.04)                   # steep downtrend + high volatility
+    btc = np.concatenate([calm, calm[-1] * crash / crash[0]])
+    rng = np.random.default_rng(6)
+    c = 100 + rng.normal(0, 1, 300)
+
+    v_short = rg.judge(btc, c + 1, c - 1, c, direction="short", allow_with_trend=True)
+    assert v_short.btc_vol_rank > 0.67
+    assert v_short.btc_trend == "short"
+    assert not v_short.would_skip
+    assert "wild_market" not in v_short.reasons
+
+    v_long = rg.judge(btc, c + 1, c - 1, c, direction="long", allow_with_trend=True)
+    assert v_long.would_skip
+    assert "wild_market" in v_long.reasons
+
+    v_off = rg.judge(btc, c + 1, c - 1, c, direction="short", allow_with_trend=False)
+    assert v_off.would_skip
+    assert "wild_market" in v_off.reasons

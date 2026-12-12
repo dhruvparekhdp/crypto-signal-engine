@@ -72,6 +72,12 @@ FEEDS: list[tuple[str, str]] = [
     ("coinpedia", "https://coinpedia.org/feed/"),
     ("dailycoin", "https://dailycoin.com/feed/"),
     ("unchained", "https://unchainedcrypto.com/feed/"),
+    # Institutional / regulatory / global central-bank feeds (keyless RSS)
+    ("ecb_press", "https://www.ecb.europa.eu/rss/press.html"),
+    ("sec_press", "https://www.sec.gov/news/pressreleases.rss"),
+    ("cftc_press", "https://www.cftc.gov/RSS/RSSGP/rssgp.xml"),
+    ("blockworks", "https://blockworks.co/feed"),
+    ("bitcoinist", "https://bitcoinist.com/feed/"),
 ]
 
 # A closed vocabulary, for the reason every other vocabulary in this codebase

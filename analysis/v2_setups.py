@@ -79,6 +79,8 @@ class V2Config:
     entry_depth: float = 0.0         # limit this fraction of the trigger bar deeper
     regime_routing: bool = False     # A/D only when 15m choppiness < 50, C only when > 50;
                                      # nothing when 15m ATR% is above its 95th percentile
+    trigger_minutes: int = 5
+    structure_minutes: int = 15
 
 
 @dataclass
@@ -177,7 +179,7 @@ def generate(symbol: str, k5: pd.DataFrame, k15: pd.DataFrame, k4h: pd.DataFrame
     o, h, lo, c, v = (k5[x].to_numpy(dtype=float) for x in ("open", "high", "low",
                                                             "close", "volume"))
     ts5 = k5["ts"]
-    close5 = _close_times(k5, 5)
+    close5 = _close_times(k5, cfg.trigger_minutes)
     a5 = atr(k5).to_numpy()
     s5 = structure_states(k5)
     ev5 = s5["event"].to_numpy()
@@ -185,7 +187,7 @@ def generate(symbol: str, k5: pd.DataFrame, k15: pd.DataFrame, k4h: pd.DataFrame
     s15 = structure_states(k15, alternate=cfg.swing_alternate,
                            min_swing_atr=cfg.min_swing_atr)
     a15 = atr(k15).to_numpy()
-    j15 = align(close5, k15, 15)
+    j15 = align(close5, k15, cfg.structure_minutes)
     st15 = s15["state"].to_numpy()
     ev15 = s15["event"].to_numpy()
     sh15, sl15 = s15["last_sh"].to_numpy(), s15["last_sl"].to_numpy()
