@@ -61,6 +61,8 @@ class Verdict:
     coin_adx: float | None
     reasons: list = field(default_factory=list)
     btc_trend: str | None = None
+    risk_mult: float = 1.0
+    consensus: str = ""
 
     @property
     def would_skip(self) -> bool:
@@ -89,11 +91,80 @@ def parse_tag(text: str) -> dict | None:
     return {"btc_vol_rank": num(m.group(1)), "coin_adx": num(m.group(2)), "would_skip": bool(reasons), "reasons": reasons}
 
 
+def dynamic_wild_votes(
+    direction: str | None,
+    btc_trend: str | None,
+    coin_adx: float | None,
+    intel: dict | None = None,
+    sentiment_score: float | None = None,
+) -> tuple[int, int, list[str]]:
+    """Evaluate 5 independent factors for trading in a wild market (btc_vol_rank > max).
+    Returns (passes, available, factor_tags)."""
+    if direction not in ("long", "short"):
+        return 0, 0, []
+    passes = 0
+    available = 0
+    tags: list[str] = []
+
+    # 1. BTC daily macro trend (close vs EMA50)
+    if btc_trend in ("long", "short"):
+        available += 1
+        ok = direction == btc_trend
+        passes += int(ok)
+        tags.append(f"btc={'ok' if ok else 'no'}")
+
+    # 2. Coin directional strength (daily ADX >= 25)
+    if coin_adx is not None:
+        available += 1
+        ok = coin_adx >= 25.0
+        passes += int(ok)
+        tags.append(f"adx={'ok' if ok else 'no'}")
+
+    # 3. Derivatives positioning (Binance L/S crowding or taker flow)
+    btc_b = ((intel or {}).get("binance") or {}).get("BTCUSDT") or {}
+    ls = btc_b.get("long_short_ratio")
+    tk = btc_b.get("taker_buy_sell_ratio")
+    if ls is not None or tk is not None:
+        available += 1
+        ls_ok = (ls is not None and ((direction == "short" and ls >= 1.45) or (direction == "long" and ls <= 0.80)))
+        tk_ok = (tk is not None and ((direction == "short" and tk <= 0.95) or (direction == "long" and tk >= 1.05)))
+        ok = ls_ok or tk_ok
+        passes += int(ok)
+        tags.append(f"flow={'ok' if ok else 'no'}")
+
+    # 4. Macro Fear & Greed / Funding alignment
+    fg_val = ((intel or {}).get("fear_greed") or {}).get("value")
+    fund = btc_b.get("funding_rate")
+    if fg_val is not None or fund is not None:
+        available += 1
+        fg_ok = (fg_val is not None and (
+            (direction == "short" and fg_val <= 35) or (direction == "long" and fg_val >= 65)
+            or (direction == "long" and fg_val <= 20 and btc_trend == "long")
+        ))
+        fund_ok = (fund is not None and (
+            (direction == "short" and fund > 0.0001) or (direction == "long" and fund < -0.0001)
+        ))
+        ok = fg_ok or fund_ok
+        passes += int(ok)
+        tags.append(f"macro={'ok' if ok else 'no'}")
+
+    # 5. News / AI sentiment alignment
+    if sentiment_score is not None and abs(sentiment_score) >= 0.05:
+        available += 1
+        ok = (direction == "short" and sentiment_score < 0) or (direction == "long" and sentiment_score > 0)
+        passes += int(ok)
+        tags.append(f"news={'ok' if ok else 'no'}")
+
+    return passes, available, tags
+
+
 def judge(btc_closes, coin_h, coin_l, coin_c, vol_rank_max: float = VOL_RANK_MAX, adx_max: float = ADX_MAX,
-          direction: str | None = None, allow_with_trend: bool = False) -> Verdict:
+          direction: str | None = None, allow_with_trend: bool = False,
+          dynamic_mode: bool = False, min_votes: int = 3,
+          intel: dict | None = None, sentiment_score: float | None = None) -> Verdict:
     """Verdict from closed daily bars (oldest first). Missing history gives None for that input, never a skip.
-    When allow_with_trend is True and BTC is in a wild market (rank > vol_rank_max), signals aligned with
-    BTC's daily EMA50 trend are allowed so the book does not sit in cash during major directional moves."""
+    When dynamic_mode is True in a wild market, requires `min_votes` of 5 factors (BTC trend, ADX, derivatives flow,
+    macro F&G/funding, news sentiment); 4-5 votes = 1.0x risk, 3 votes = 0.75x risk, <3 votes = skip."""
     rank = None
     if btc_closes is not None and len(btc_closes) >= 211:
         r = vol_rank_series(btc_closes)[-1]
@@ -104,13 +175,24 @@ def judge(btc_closes, coin_h, coin_l, coin_c, vol_rank_max: float = VOL_RANK_MAX
         a = adx_series(coin_h, coin_l, coin_c)[-1]
         adx = None if np.isnan(a) else float(a)
     reasons = []
+    risk_mult = 1.0
+    consensus = ""
     if rank is not None and rank > vol_rank_max:
-        with_trend = bool(allow_with_trend and direction in ("long", "short") and trend is not None and direction == trend)
-        if not with_trend:
-            reasons.append("wild_market")
+        if dynamic_mode and direction in ("long", "short"):
+            passes, avail, tags = dynamic_wild_votes(direction, trend, adx, intel, sentiment_score)
+            need = min(min_votes, avail) if avail > 0 else min_votes
+            consensus = f"{passes}/{avail}(" + ",".join(tags) + ")"
+            if avail == 0 or passes < need:
+                reasons.append(f"wild_market_{passes}of{avail}")
+            elif passes == need and need < 4:
+                risk_mult = 0.75
+        else:
+            with_trend = bool(allow_with_trend and direction in ("long", "short") and trend is not None and direction == trend)
+            if not with_trend:
+                reasons.append("wild_market")
     if adx_max and adx is not None and adx > adx_max:
         reasons.append("strong_trend")
-    return Verdict(rank, adx, reasons, btc_trend=trend)
+    return Verdict(rank, adx, reasons, btc_trend=trend, risk_mult=risk_mult, consensus=consensus)
 
 
 def shadow_scoreboard(signals: list[dict], trades: list[dict], match_minutes: float = 30.0) -> dict:

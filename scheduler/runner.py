@@ -1375,22 +1375,28 @@ class AppRunner:
         self._regime_daily[symbol] = (day, b)
         return b
 
-    async def _regime_verdict(self, client, symbol: str, now_ms: int, direction: str | None = None):
+    async def _regime_verdict(self, client, symbol: str, now_ms: int, direction: str | None = None,
+                              sentiment_score: float | None = None):
         """analysis.regime_gate verdict for a swing signal, or None if the check is off or data is missing.
         Never raises: a failed fetch must not stop a signal."""
         mode = settings.swing_regime_filter
-        if mode not in ("shadow", "on"):
+        if mode not in ("shadow", "on", "dynamic"):
             return None
         from analysis import regime_gate
         try:
             btc = await self._daily_bars(client, "BTCUSDT", now_ms)
             coin = await self._daily_bars(client, symbol, now_ms)
+            mi = getattr(self, "market_intel", None)
             v = regime_gate.judge(btc.c if btc is not None else None,
                                   coin.h if coin is not None else None, coin.l if coin is not None else None,
                                   coin.c if coin is not None else None,
                                   settings.swing_regime_vol_rank_max, settings.swing_regime_adx_max,
                                   direction=direction,
-                                  allow_with_trend=settings.swing_regime_allow_with_trend)
+                                  allow_with_trend=settings.swing_regime_allow_with_trend,
+                                  dynamic_mode=(mode == "dynamic"),
+                                  min_votes=settings.swing_regime_min_votes,
+                                  intel=mi.latest if mi is not None else None,
+                                  sentiment_score=sentiment_score)
             self._regime_now = {"btc_vol_rank": v.btc_vol_rank, "btc_trend": v.btc_trend, "mode": mode, "at": now_ms}
             return v
         except Exception as e:  # noqa: BLE001
@@ -1494,7 +1500,8 @@ class AppRunner:
                             log_id = await self._log_signal(raw_sig)
                             await self._mark_skipped(log_id, "stop_too_wide")
                         continue
-                    verdict = await self._regime_verdict(client, sym, now_ms, direction=sig.direction)
+                    verdict = await self._regime_verdict(client, sym, now_ms, direction=sig.direction,
+                                                         sentiment_score=sig.sentiment_score)
                     sig.regime = verdict
                     if verdict is not None:
                         sig.indicators_summary = f"{sig.indicators_summary} | {verdict.tag()}"
@@ -1645,10 +1652,10 @@ class AppRunner:
                     await self._mark_skipped(log_id, f"side_risk_cap_{settings.swing_max_side_risk_pct * 100:g}pct")
                     continue
             verdict = getattr(sig, "regime", None)
-            if settings.swing_regime_filter == "on" and verdict is None and settings.swing_regime_fail_closed:
+            if settings.swing_regime_filter in ("on", "dynamic") and verdict is None and settings.swing_regime_fail_closed:
                 await self._mark_skipped(log_id, "regime_unknown")      # plan L8: no data, no trade
                 continue
-            if settings.swing_regime_filter == "on" and verdict is not None and verdict.would_skip:
+            if settings.swing_regime_filter in ("on", "dynamic") and verdict is not None and verdict.would_skip:
                 await self._mark_skipped(log_id, "regime_" + "_".join(verdict.reasons))
                 continue
             st = states.get(sig.symbol)
@@ -1664,6 +1671,8 @@ class AppRunner:
             trusted = reg_row is not None and reg_row.status == "trusted"
             risk = settings.delta_india_risk_pct if mirror else sb.risk_for(sig.signal_type, sig.timeframe, dd, streak,
                                                                              trusted)
+            if verdict is not None and getattr(verdict, "risk_mult", 1.0) != 1.0:
+                risk = max(min(settings.swing_risk_min, risk), risk * verdict.risk_mult)
             if settings.swing_conviction_sizing and not mirror:
                 mi = getattr(self, "market_intel", None)
                 mult, _conv_why = sb.conviction_multiplier(

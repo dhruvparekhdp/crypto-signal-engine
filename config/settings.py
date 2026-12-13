@@ -202,15 +202,14 @@ class Settings(BaseSettings):
     swing_enabled: bool = True
     # Dec 2026 lab screen (live ladder exit, 2021→, 10 coins): breakout_retest n=20 beat pullback and
     # tsmom n=24 (+0.098R, CI 0.04–0.16, null z≈3.6) and is promoted onto the live 4h book.
-    swing_strategies: str = ("4h@breakout_confirmed:k=2.0;n=55,4h@keltner_break:k=1.5,"
+    swing_strategies: str = ("2h@vol_breakout:z=3.0,2h@donchian:n=100,"
+                             "4h@breakout_confirmed:k=2.0;n=55,4h@keltner_break:k=1.5,"
                              "4h@vol_breakout:z=3.0,4h@donchian:n=100,4h@ichimoku,"
                              "4h@breakout_retest:n=20,4h@regime_switch:adx_split=18,"
                              "8h@keltner_break:k=2.0,8h@vol_breakout:z=3.0,8h@donchian:n=100,8h@ichimoku")
-    # Paper-only incubator (never Delta / paper wallet until promoted). 2h breakouts stay; 4h pullback +
-    # tsmom n=24 remain candidates after retest graduated.
+    # Paper-only incubator (never Delta / paper wallet until promoted).
     swing_candidate_strategies: str = (
-        "2h@vol_breakout:z=3.0,2h@keltner_break:k=2.5,2h@donchian:n=100,"
-        "4h@trend_pullback,4h@tsmom:n=24"
+        "2h@keltner_break:k=2.5,4h@trend_pullback,4h@tsmom:n=24"
     )
     swing_scan_seconds: int = 300
     # Several trades on one coin (owner 28 Oct 2026: "switch it on with one rule it stops after 3 days, then we will
@@ -295,10 +294,11 @@ class Settings(BaseSettings):
     # worst fall 31% -> 32%; 15-20% added nothing. At 9%, three 3% shorts blocked every new signal for 4 days.
     swing_max_side_risk_pct: float = 0.12       # 0 = off
     swing_regime_fail_closed: bool = True       # regime data unavailable -> skip the trade (plan L8)       # a mistake in swing_strategies pauses swing trading (and alerts)
-    swing_regime_filter: str = "on"
+    swing_regime_filter: str = "dynamic"
     swing_regime_vol_rank_max: float = 0.67
     swing_regime_adx_max: float = 0.0          # 0 = trend check off: it blocked 10 of 12 coins in a trending week
     swing_regime_allow_with_trend: bool = True # allow signals aligned with BTC daily EMA50 trend in wild markets
+    swing_regime_min_votes: int = 3            # dynamic mode: require N of 5 factors in wild market
     watchdog_telegram_enabled: bool = True
     watchdog_alert_interval_minutes: int = 120 # re-alert on Telegram every N minutes while system is stuck/idle
     watchdog_no_trade_hours: float = 24.0      # flag stuck when 0 open trades and no trade opened within N hours

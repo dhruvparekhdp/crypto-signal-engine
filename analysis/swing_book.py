@@ -38,7 +38,8 @@ STOP_ATR = 3.0
 REWARD_RISK = 3.0
 MIN_STOP_PCT = 0.003
 MAX_STOP_PCT = 0.18
-DEFAULT_SPECS = ("4h@breakout_confirmed:k=2.0;n=55,4h@keltner_break:k=1.5,"
+DEFAULT_SPECS = ("2h@vol_breakout:z=3.0,2h@donchian:n=100,"
+                 "4h@breakout_confirmed:k=2.0;n=55,4h@keltner_break:k=1.5,"
                  "4h@vol_breakout:z=3.0,4h@donchian:n=100,4h@ichimoku,"
                  "4h@breakout_retest:n=20,4h@regime_switch:adx_split=18,"
                  "8h@keltner_break:k=2.0,8h@vol_breakout:z=3.0,8h@donchian:n=100,8h@ichimoku")
@@ -413,7 +414,8 @@ def book_state(closed: list) -> tuple[float, int]:
 
 # Backtest R per trade after costs (5 years, scripts/mirror_analysis.py), used only to choose between signals
 # that arrive together: the open slots go to the strongest strategy and coin first.
-STRATEGY_R = {("breakout_confirmed", "4h"): 0.440, ("vol_breakout", "4h"): 0.254,
+STRATEGY_R = {("vol_breakout", "2h"): 0.143, ("donchian", "2h"): 0.112,
+              ("breakout_confirmed", "4h"): 0.440, ("vol_breakout", "4h"): 0.254,
               ("donchian", "4h"): 0.153, ("keltner_break", "4h"): 0.222,
               ("ichimoku", "4h"): 0.131, ("regime_switch", "4h"): 0.140,
               ("breakout_retest", "4h"): 0.098,

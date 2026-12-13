@@ -233,7 +233,8 @@ def test_signal_scoreboard_groups_by_verdict_and_counts_running():
 
 def test_filter_and_risk_defaults():
     from config.settings import Settings
-    assert Settings.model_fields["swing_regime_filter"].default == "on"
+    assert Settings.model_fields["swing_regime_filter"].default == "dynamic"
+    assert Settings.model_fields["swing_regime_min_votes"].default == 3
     assert Settings.model_fields["swing_risk_pct"].default == 0.03
 
 
@@ -292,3 +293,29 @@ def test_wild_market_allows_with_trend_and_blocks_counter_trend():
     v_off = rg.judge(btc, c + 1, c - 1, c, direction="short", allow_with_trend=False)
     assert v_off.would_skip
     assert "wild_market" in v_off.reasons
+
+
+def test_dynamic_3of5_consensus_in_wild_market():
+    calm = walk(400, 0.01, 1)
+    crash = walk(30, 0.08, 2, drift=-0.04)
+    btc = np.concatenate([calm, calm[-1] * crash / crash[0]])
+    c = 100 * np.exp(np.linspace(0, 1.5, 300))                   # strong ADX >= 25
+    intel = {
+        "fear_greed": {"value": 15, "label": "Extreme Fear"},
+        "binance": {"BTCUSDT": {"long_short_ratio": 1.8, "taker_buy_sell_ratio": 0.85}},
+    }
+
+    # 5/5 factors align for short -> allowed at 1.0x risk
+    v5 = rg.judge(btc, c * 1.005, c * 0.995, c, adx_max=0.0, direction="short", dynamic_mode=True,
+                  min_votes=3, intel=intel, sentiment_score=-0.3)
+    assert not v5.would_skip and v5.risk_mult == 1.0
+
+    # 3/5 factors align for short (no intel, but btc_trend + adx + news = 3/3) -> allowed
+    v3 = rg.judge(btc, c * 1.005, c * 0.995, c, adx_max=0.0, direction="short", dynamic_mode=True,
+                  min_votes=3, intel=None, sentiment_score=-0.3)
+    assert not v3.would_skip and v3.risk_mult == 0.75
+
+    # Counter-trend long only gets ADX (1/5) -> blocked
+    v_bad = rg.judge(btc, c * 1.005, c * 0.995, c, adx_max=0.0, direction="long", dynamic_mode=True,
+                     min_votes=3, intel=intel, sentiment_score=-0.3)
+    assert v_bad.would_skip and any(r.startswith("wild_market_") for r in v_bad.reasons)

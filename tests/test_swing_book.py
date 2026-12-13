@@ -17,17 +17,19 @@ LAKE = Path("data/lake/um/klines/BTCUSDT/1m")
 class TestSpecs(unittest.TestCase):
     def test_default_specs_are_the_validated_4h_and_8h_sets_in_priority_order(self):
         specs = sb.parse_specs(sb.DEFAULT_SPECS)
-        self.assertEqual([(tf, s) for tf, s, _ in specs[:7]],
+        self.assertEqual([(tf, s) for tf, s, _ in specs[:2]],
+                         [("2h", "vol_breakout"), ("2h", "donchian")])
+        self.assertEqual([(tf, s) for tf, s, _ in specs[2:9]],
                          [("4h", "breakout_confirmed"), ("4h", "keltner_break"), ("4h", "vol_breakout"),
                           ("4h", "donchian"), ("4h", "ichimoku"), ("4h", "breakout_retest"),
                           ("4h", "regime_switch")])
-        self.assertEqual([(tf, s) for tf, s, _ in specs[7:]],
+        self.assertEqual([(tf, s) for tf, s, _ in specs[9:]],
                          [("8h", "keltner_break"), ("8h", "vol_breakout"), ("8h", "donchian"), ("8h", "ichimoku")])
-        self.assertEqual(specs[0][2], {"k": 2.0, "n": 55})
-        self.assertEqual(specs[2][2], {"z": 3.0})
-        self.assertEqual(specs[5][2], {"n": 20})
-        self.assertEqual(specs[7][2], {"k": 2.0})
-        self.assertEqual(sb.timeframes(specs), ["4h", "8h"])
+        self.assertEqual(specs[0][2], {"z": 3.0})
+        self.assertEqual(specs[2][2], {"k": 2.0, "n": 55})
+        self.assertEqual(specs[7][2], {"n": 20})
+        self.assertEqual(specs[9][2], {"k": 2.0})
+        self.assertEqual(sb.timeframes(specs), ["2h", "4h", "8h"])
         self.assertNotIn("12h", sb.timeframes(specs))          # Ichimoku failed its 12h null test
 
     def test_mistakes_are_reported_not_silently_dropped(self):

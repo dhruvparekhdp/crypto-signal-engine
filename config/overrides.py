@@ -328,8 +328,8 @@ FIELDS: tuple[Field, ...] = (
           "extra paper blocks (losing-streak pause, side-risk cap, strategy pause, floor). Live only copies trades paper "
           "opens, so a paper-only block also stopped live.", kind="bool"),
     Field("swing_regime_filter", "signals", "Regime filter (wild-market gate)",
-          "on = skip swing opens when BTC 30d vol rank is too high. shadow = tag only, still trade. off = ignore.",
-          kind="choice", choices=("on", "shadow", "off")),
+          "dynamic = 3-of-5 consensus (BTC trend, ADX, flow, F&G/funding, news) in wild markets. on = hard gate. shadow = tag only. off = ignore.",
+          kind="choice", choices=("dynamic", "on", "shadow", "off")),
     Field("swing_regime_vol_rank_max", "signals", "Regime: max BTC vol rank",
           "Skip (when filter is on) if BTC 30-day vol percentile vs prior year is above this. "
           "Default 0.67. Temporary test: 0.80 through end of Dec 2026, then revert.",
