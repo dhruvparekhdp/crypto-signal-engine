@@ -188,20 +188,39 @@ def _aggregate_delta_rows(rows: list, src_secs: int, dst_secs: int) -> list:
 
 
 async def fetch_bars(client, symbol: str, now_ms: int, tf: str = TF, limit: int = 500) -> Bars | None:
-    """Fetch closed bars. Delta India first when delta_only_mode is on (live money is on Delta); if Delta errors or
-    returns nothing, Binance USD-M (owner, 17 Oct 2026: Delta's candle history answered 502 for every coin)."""
+    """Fetch closed bars. Uses Binance USD-M Futures first when swing_signal_source == 'binance'
+    (mapped via binance_signal_symbol, e.g. SLVONUSDT -> XAGUSDT, OILUSDT -> CLUSDT) for deep liquidity
+    and backtest parity, falling back to Delta India if Binance fails."""
+    from analysis.instruments import binance_signal_symbol
     from config.settings import settings
+
+    sig_source = (getattr(settings, "swing_signal_source", "binance") or "binance").lower()
+    bn_sym = binance_signal_symbol(symbol)
+    if sig_source == "binance":
+        try:
+            r = await client.get(FAPI_KLINES, params={"symbol": bn_sym, "interval": tf, "limit": limit},
+                                 timeout=15)
+            r.raise_for_status()
+            bars = bars_from_klines(symbol, r.json(), now_ms, tf)
+            if bars is not None and len(bars.c) > 0:
+                return bars
+        except Exception as e:  # noqa: BLE001 - fall back to Delta below
+            import structlog
+            structlog.get_logger().warning("swing_bars_delta_fallback", symbol=symbol, bn_symbol=bn_sym, tf=tf,
+                                           binance_error=f"{type(e).__name__}: {str(e)[:80]}")
+        return await _fetch_bars_delta(client, symbol, now_ms, tf, limit)
+
     if getattr(settings, "delta_only_mode", False):
         try:
             bars = await _fetch_bars_delta(client, symbol, now_ms, tf, limit)
             if bars is not None and len(bars.c) > 0:
-                return await with_binance_volume(client, bars, symbol, tf, limit)
+                return await with_binance_volume(client, bars, bn_sym, tf, limit)
             why = "empty"
         except Exception as e:  # noqa: BLE001 - fall back below
             why = f"{type(e).__name__}: {str(e)[:80]}"
         import structlog
         structlog.get_logger().warning("swing_bars_binance_fallback", symbol=symbol, tf=tf, delta_error=why)
-    r = await client.get(FAPI_KLINES, params={"symbol": symbol.upper(), "interval": tf, "limit": limit},
+    r = await client.get(FAPI_KLINES, params={"symbol": bn_sym, "interval": tf, "limit": limit},
                          timeout=15)
     r.raise_for_status()
     return bars_from_klines(symbol, r.json(), now_ms, tf)

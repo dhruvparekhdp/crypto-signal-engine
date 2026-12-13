@@ -277,7 +277,9 @@ class Settings(BaseSettings):
     # Regime check (analysis/regime_gate.py): skip swing signals when Bitcoin's 30-day volatility is in the top
     # third of its past year, or the coin's daily ADX is above 30. "shadow" tags every signal and still trades it,
     # so the live book can confirm the backtest before the filter is allowed to block anything; "on" skips.
-    swing_perp_prices: bool = True              # swing positions priced on Binance USD-M perps, the market they trade
+    swing_perp_prices: bool = True              # swing positions priced on perp market
+    swing_signal_source: str = "binance"        # 'binance' (deep liquidity + backtest parity) or 'delta'
+    swing_max_basis_pct: float = 0.015          # skip non-proxy trade if |delta - binance| / binance > 1.5%
     paper_gap_fills: bool = True                # a live stop that price gapped through fills at the price seen
     swing_config_fail_closed: bool = True
     # Account guards for the swing book (plan L2/L3): a daily loss limit and losing-streak pause sized for 3% risk
@@ -311,7 +313,7 @@ class Settings(BaseSettings):
     # must also be on the watchlist so prices are collected. Live trading is gated separately by delta_live_coins.
     swing_extra_symbols: str = (
         "XAUTUSDT,TIAUSDT,PAXGUSDT,ZECUSDT,AAVEUSDT,ENAUSDT,STRKUSDT,UNIUSDT,HYPEUSDT,XMRUSDT,"
-        "EDENUSDT,INITUSDT,EVAAUSDT,RIVERUSDT,NMRUSDT"
+        "EDENUSDT,INITUSDT,EVAAUSDT,RIVERUSDT,NMRUSDT,SLVONUSDT,OILUSDT"
     )
     # Owner, 18 Oct 2026: "make paper cycle setup as same as delta live from leverage to all the options... remove other
     # blocking setting keep basic daily loss and one direction... no floor". On: paper swing trades use the live Delta

@@ -83,6 +83,25 @@ DEFAULT_SPEC = InstrumentSpec("", _CRYPTO_TAKER, _CRYPTO_MM, 0.0, 0.0)
 # Tokenised gold trades at gold's fees on Delta India (XAUTUSD; PAXG on Binance) - 18 Oct 2026, gold added to paper
 for _alias in ("XAUT", "PAXG"):
     _SPECS[_alias] = _SPECS["XAU"]
+_SPECS["SLVON"] = _SPECS["XAG"]
+_SPECS["OIL"] = InstrumentSpec("OIL", _COMMODITY_TAKER, _COMMODITY_MM, 0.01, 0.1, kind="commodity")
+
+# Signal-venue mapping: Delta-specific tickers whose deep-liquidity signal & ATR bars live on Binance Futures.
+BINANCE_SIGNAL_MAP: dict[str, str] = {
+    "SLVON": "XAGUSDT",
+    "OIL": "CLUSDT",
+}
+
+
+def binance_signal_symbol(symbol: str) -> str:
+    """Binance USD-M Futures symbol used for signals/ATR/regime (e.g. slvonusdt -> XAGUSDT, oilusdt -> CLUSDT)."""
+    base = base_asset(symbol)
+    return BINANCE_SIGNAL_MAP.get(base, symbol.upper())
+
+
+def is_proxy_signal_symbol(symbol: str) -> bool:
+    """True when Binance signal comes from a proxy contract (e.g. XAGUSDT for SLVONUSD) whose absolute price differs."""
+    return base_asset(symbol) in BINANCE_SIGNAL_MAP
 
 
 # Delta India perpetual contract sizes (coins per contract) from GET /v2/products, 18 Oct 2026. Orders are whole
@@ -92,6 +111,7 @@ DELTA_CONTRACT: dict[str, float] = {
     "LINK": 1.0, "SUI": 1.0, "TIA": 1.0, "XAUT": 0.001, "PAXG": 0.001,
     "ZEC": 0.1, "AAVE": 1.0, "ENA": 1.0, "STRK": 100.0, "UNI": 1.0, "HYPE": 0.1, "XMR": 0.01,
     "EDEN": 10.0, "INIT": 10.0, "EVAA": 1.0, "RIVER": 1.0, "NMR": 1.0,
+    "SLVON": 0.1, "OIL": 0.1,
 }
 
 

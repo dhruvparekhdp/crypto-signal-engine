@@ -1663,9 +1663,18 @@ class AppRunner:
             if settings.swing_perp_prices:
                 pp = (await self._perp_prices()).get(sig.symbol.upper())
                 if pp:
-                    price = pp                  # enter on the perp market the signal and levels come from
+                    price = pp                  # enter on Delta's live perp price when delta_only_mode is on
+            from analysis.instruments import is_proxy_signal_symbol
+            basis_bps = ((price - sig.current_price) / sig.current_price * 1e4) if sig.current_price > 0 else 0.0
+            if (not is_proxy_signal_symbol(sig.symbol)
+                    and getattr(settings, "swing_max_basis_pct", 0.0) > 0
+                    and abs(basis_bps) / 1e4 > settings.swing_max_basis_pct):
+                await self._mark_skipped(log_id, "basis_too_wide")
+                continue
             side = 1 if sig.direction == "long" else -1
-            dist = abs(sig.current_price - sig.stop_loss)
+            # Rebase stop/target by % distance from Binance signal onto Delta's live execution price
+            stop_frac_sig = abs(sig.current_price - sig.stop_loss) / sig.current_price if sig.current_price > 0 else 0.0
+            dist = price * stop_frac_sig if stop_frac_sig > 0 else abs(sig.current_price - sig.stop_loss)
             stop, target = price - side * dist, price + side * sb.REWARD_RISK * dist
             equity = cstate.wallet + sum(p.margin for p in cstate.positions)
             trusted = reg_row is not None and reg_row.status == "trusted"
@@ -1755,6 +1764,7 @@ class AppRunner:
                 pos, cycle.id, now, "opened", "entry", new=f"{price:.6g}",
                 note=(f"SWING {sig.timeframe} {pos.side.value} {sig.signal_type} · stop {stop:.6g} ({risk_pct:.2f}% away, 3xATR {sig.timeframe}) · "
                       f"target {target:.6g} (3R) · {leverage:.1f}x · margin {pos.margin:.0f} · "
+                      f"binance_sig={sig.current_price:.6g} delta_exec={price:.6g} basis={basis_bps:+.1f}bps · "
                       + (f"risking {risk * 100:.2f}% of the wallet (same rules as the live Delta book) · " if mirror else
                          f"risking {risk * 100:.2f}% of the wallet ({sb.risk_reason(sig.signal_type, sig.timeframe, dd, streak, trusted)}; "
                          f"range {settings.swing_risk_min * 100:g}-{settings.swing_risk_pct * 100:g}%) · ")

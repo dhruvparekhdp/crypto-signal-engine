@@ -131,12 +131,19 @@ class TestLevels(unittest.TestCase):
         self.assertAlmostEqual(sig.target_price, 51000.0)
 
     def test_rel_strength_bonus_and_conviction_multiplier(self):
+        from analysis.instruments import binance_signal_symbol, delta_contract_for, is_proxy_signal_symbol
         self.assertGreater(sb.rel_strength_bonus("short", -8.0, -2.0), 0)
         self.assertLess(sb.rel_strength_bonus("long", -8.0, -2.0), 0)
         intel = {"binance": {"BTCUSDT": {"long_short_ratio": 1.9, "taker_buy_sell_ratio": 0.8}}}
         mult, why = sb.conviction_multiplier("short", intel, sentiment_score=-0.4)
         self.assertEqual(mult, 1.25)
         self.assertIn("crowded_long", why)
+        self.assertEqual(binance_signal_symbol("slvonusdt"), "XAGUSDT")
+        self.assertEqual(binance_signal_symbol("oilusdt"), "CLUSDT")
+        self.assertTrue(is_proxy_signal_symbol("slvonusdt"))
+        self.assertFalse(is_proxy_signal_symbol("btcusdt"))
+        self.assertEqual(delta_contract_for("slvonusdt"), 0.1)
+        self.assertEqual(delta_contract_for("oilusdt"), 0.1)
 
 
 class TestSizing(unittest.TestCase):
