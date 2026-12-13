@@ -77,6 +77,7 @@ class DeltaWSCollector:
         backoff = 1.0
         log.info("delta_ws_started", url=URL)
         while self._running:
+            msgs_before = self.messages
             try:
                 await self._session()
                 backoff = 1.0
@@ -85,6 +86,8 @@ class DeltaWSCollector:
             except Exception as e:  # noqa: BLE001 - reconnect on anything
                 self.last_error = f"{type(e).__name__}: {str(e)[:120]}"
                 log.warning("delta_ws_disconnected", error=self.last_error, retry_in_s=backoff)
+                if self.messages > msgs_before:
+                    backoff = 1.0
             self.connected = False
             if not self._running:
                 break
@@ -102,6 +105,7 @@ class DeltaWSCollector:
         delta = [internal_to_delta(s) for s in symbols]
         async with websockets.connect(URL, ping_interval=20, ping_timeout=20, open_timeout=15,
                                       close_timeout=5, max_queue=4096) as ws:
+            await ws.send(json.dumps({"type": "enable_heartbeat"}))
             await ws.send(json.dumps({"type": "subscribe", "payload": {"channels": [
                 {"name": "mark_price", "symbols": ["MARK:" + d for d in delta]},
                 {"name": "all_trades", "symbols": delta}]}}))
@@ -109,8 +113,17 @@ class DeltaWSCollector:
             self.last_error = ""
             log.info("delta_ws_subscribed", symbols=len(delta))
             next_check = time.time() + 60
+            idle_pings = 0
             while self._running:
-                raw = await asyncio.wait_for(ws.recv(), timeout=30)      # Delta sends mark prices every ~2 s
+                try:
+                    raw = await asyncio.wait_for(ws.recv(), timeout=25)
+                    idle_pings = 0
+                except TimeoutError:
+                    if idle_pings >= 1:
+                        raise
+                    idle_pings += 1
+                    await ws.send(json.dumps({"type": "ping"}))
+                    continue
                 self.messages += 1
                 self.last_msg_ms = int(time.time() * 1000)
                 try:

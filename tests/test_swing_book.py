@@ -119,7 +119,7 @@ class TestLevels(unittest.TestCase):
     def test_tiny_atr_uses_the_minimum_stop_and_huge_atr_is_refused(self):
         stop, _ = sb.levels(100.0, +1, 0.01)
         self.assertAlmostEqual(stop, 99.7)
-        self.assertIsNone(sb.levels(100.0, +1, 5.0))     # 15% stop: wider than the 8% the test allowed
+        self.assertIsNone(sb.levels(100.0, +1, 7.0))     # 21% stop: wider than the 18% allowed
 
     def test_signal_carries_swing_mode_and_levels(self):
         setup = sb.SwingSetup("BTCUSDT", "keltner_break", -1, 0, 1000.0, 60000.0)

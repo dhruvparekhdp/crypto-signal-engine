@@ -529,7 +529,7 @@ def scalp_levels(
     # pipeline had no reason to question. Past this distance the honest
     # reading is not "rare setup" but "the input is wrong".
     if target_pct > settings.max_target_pct:
-        log.error("scalp_target_absurd", symbol=symbol, entry=entry,
+        log.warning("scalp_target_absurd", symbol=symbol, entry=entry,
                   atr_pct=round(atr_pct, 6), target_pct=round(target_pct, 6),
                   cap=settings.max_target_pct,
                   hint="ATR is implausible for this market — check the price feed")

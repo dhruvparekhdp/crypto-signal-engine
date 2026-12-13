@@ -37,7 +37,7 @@ TF_MS = INTERVAL_MS[TF]
 STOP_ATR = 3.0
 REWARD_RISK = 3.0
 MIN_STOP_PCT = 0.003
-MAX_STOP_PCT = 0.12
+MAX_STOP_PCT = 0.18
 DEFAULT_SPECS = ("4h@breakout_confirmed:k=2.0;n=55,4h@keltner_break:k=1.5,"
                  "4h@vol_breakout:z=3.0,4h@donchian:n=100,4h@ichimoku,"
                  "4h@breakout_retest:n=20,4h@regime_switch:adx_split=18,"
