@@ -1272,6 +1272,20 @@ async def _api_swing(runner, request: web.Request) -> web.Response:
         "registry": await _swing_registry_section(trades),
         "shortfall": await _swing_shortfall_section(getattr(cycle, "id", None)),
         "market_intel": getattr(getattr(runner, "market_intel", None), "latest", {}),
+        "retest_orders": [
+            {
+                "symbol": o.symbol,
+                "side": "long" if o.side > 0 else "short",
+                "strategy": o.signal_type,
+                "timeframe": o.timeframe,
+                "signal_price": o.signal_price,
+                "entry_limit": o.entry_limit,
+                "stop": o.stop_price,
+                "target": o.target_price,
+                "expires_at": o.expires_at.isoformat(),
+            }
+            for o in getattr(runner, "_retest_orders", {}).values()
+        ],
     })
 
 
@@ -5662,6 +5676,152 @@ async def _api_paper_config_get(runner, request: web.Request) -> web.Response:
         })
 
 
+async def _smarttrade_action(runner, request: web.Request, action: str) -> web.Response:
+    """SmartTrade Phase 1 manual controls: breakeven, partial_close, edit_sl_tp."""
+    if not await _verify_admin_session(request):
+        return _json_response({"error": "unauthorized"}, status=401)
+    try:
+        body = await request.json()
+    except Exception:
+        return _json_response({"error": "invalid_json"}, status=400)
+    sym = str(body.get("symbol", "")).strip().lower()
+    if not sym:
+        return _json_response({"error": "symbol_required"}, status=400)
+
+    from datetime import UTC, datetime
+    from analysis.paper_cycle import fees_for
+    from analysis.paper_trading import NO_SLIPPAGE, Side, open_position
+    from analysis.swing_book import spec_of
+    from storage.database import AsyncSessionFactory
+    from storage.models import PaperTradeEvent
+    from storage.repository import Repository
+
+    now = datetime.now(UTC)
+    async with AsyncSessionFactory() as session:
+        repo = Repository(session)
+        cycle_id = body.get("cycle_id")
+        cycle = await repo.get_active_cycle() if cycle_id is None else await repo.get_cycle(int(cycle_id))
+        if cycle is None:
+            return _json_response({"error": "cycle_not_found"}, status=404)
+        rows = await repo.get_open_positions(cycle.id)
+        row = next((r for r in rows if r.symbol.lower() == sym), None)
+        if row is None:
+            return _json_response({"error": "position_not_found"}, status=404)
+
+        pos = open_position(
+            symbol=row.symbol,
+            side=Side.LONG if row.side == "long" else Side.SHORT,
+            entry_price=row.entry_price,
+            margin=row.margin,
+            leverage=row.leverage,
+            fees=fees_for(row.symbol),
+            stop_pct_of_margin=0.04,
+            reward_risk=3.0,
+            stop_price=row.stop_price,
+            target_price=row.target_price,
+            opened_at=row.opened_at.replace(tzinfo=UTC) if row.opened_at else now,
+            signal_type=row.signal_type or "",
+            timeframe=getattr(row, "timeframe", "") or "",
+            usdt_inr=row.usdt_inr,
+            slippage=NO_SLIPPAGE,
+            trade_mode=getattr(row, "trade_mode", "intraday") or "intraday",
+        )
+        pos.coin_qty = row.coin_qty
+        pos.margin = row.margin
+        pos.partial_closed = getattr(row, "partial_closed", False)
+        pos.partial_pnl = getattr(row, "partial_pnl", 0.0)
+        pos.stop_moved_by_profit_lock = getattr(row, "stop_moved_by_profit_lock", False)
+
+        states = runner.crypto_store.snapshot() if getattr(runner, "crypto_store", None) else {}
+        st = states.get(sym)
+        mark = float(getattr(st, "current_price", 0.0) or row.entry_price)
+        spec = spec_of(row.signal_type or "", getattr(row, "timeframe", "") or "")
+        result: dict = {"ok": True, "symbol": sym, "action": action}
+
+        if action == "breakeven":
+            prev_stop = pos.stop_price
+            moved = pos.move_to_breakeven(fees_for(row.symbol))
+            if not moved:
+                return _json_response({"ok": False, "reason": "stop_already_at_or_better_than_breakeven",
+                                       "stop": pos.stop_price}, status=400)
+            await repo.sync_position(row.id, pos)
+            session.add(PaperTradeEvent(
+                cycle_id=cycle.id, symbol=row.symbol, side=row.side,
+                event_type="smarttrade_breakeven", field="stop_price",
+                old_value=f"{prev_stop:.6g}", new_value=f"{pos.stop_price:.6g}",
+                note="Manual SmartTrade: moved SL to breakeven + round-trip fees",
+                created_at=now.replace(tzinfo=None),
+            ))
+            await session.commit()
+            if getattr(runner, "_delta_call", None):
+                await runner._delta_call("on_stop_change", row.symbol, pos.stop_price, spec, True)
+            result.update({"old_stop": prev_stop, "new_stop": pos.stop_price})
+
+        elif action == "partial_close":
+            frac = float(body.get("frac", _SETTINGS.swing_partial_tp_frac))
+            if pos.partial_closed:
+                return _json_response({"ok": False, "reason": "partial_already_closed"}, status=400)
+            prev_stop = pos.stop_price
+            credit, net = pos.scale_out_tp1(mark, fees_for(row.symbol), frac=frac)
+            if credit <= 0:
+                return _json_response({"ok": False, "reason": "nothing_to_close"}, status=400)
+            cycle.wallet += credit
+            await repo.sync_position(row.id, pos)
+            session.add(PaperTradeEvent(
+                cycle_id=cycle.id, symbol=row.symbol, side=row.side,
+                event_type="smarttrade_partial_close", field="coin_qty",
+                old_value=f"{row.coin_qty:.6g}", new_value=f"{pos.coin_qty:.6g}",
+                note=f"Manual SmartTrade partial close ({int(min(max(frac, 0.1), 0.9) * 100)}%) at {mark:.6g}: net ₹{net:+.2f}",
+                created_at=now.replace(tzinfo=None),
+            ))
+            await session.commit()
+            if pos.stop_price != prev_stop and getattr(runner, "_delta_call", None):
+                await runner._delta_call("on_stop_change", row.symbol, pos.stop_price, spec, True)
+            result.update({"mark": mark, "net_pnl": round(net, 2), "wallet": round(cycle.wallet, 2),
+                           "new_stop": pos.stop_price, "remaining_qty": pos.coin_qty})
+
+        elif action == "edit_sl_tp":
+            new_stop = float(body["stop"]) if "stop" in body and body["stop"] is not None else pos.stop_price
+            new_target = float(body["target"]) if "target" in body and body["target"] is not None else pos.target_price
+            s = 1 if row.side == "long" else -1
+            if s * (mark - new_stop) <= 0:
+                return _json_response({"ok": False, "reason": "stop_on_wrong_side_of_mark"}, status=400)
+            if s * (new_target - mark) <= 0:
+                return _json_response({"ok": False, "reason": "target_on_wrong_side_of_mark"}, status=400)
+            old_stop, old_target = pos.stop_price, pos.target_price
+            pos.stop_price = new_stop
+            pos.target_price = new_target
+            await repo.sync_position(row.id, pos)
+            session.add(PaperTradeEvent(
+                cycle_id=cycle.id, symbol=row.symbol, side=row.side,
+                event_type="smarttrade_edit", field="stop_target",
+                old_value=f"{old_stop:.6g}/{old_target:.6g}", new_value=f"{new_stop:.6g}/{new_target:.6g}",
+                note="Manual SmartTrade SL/TP edit",
+                created_at=now.replace(tzinfo=None),
+            ))
+            await session.commit()
+            if new_stop != old_stop and getattr(runner, "_delta_call", None):
+                await runner._delta_call("on_stop_change", row.symbol, new_stop, spec, True)
+            if new_target != old_target and getattr(runner, "_delta_call", None):
+                await runner._delta_call("on_target_change", row.symbol, new_target, spec)
+            result.update({"stop": new_stop, "target": new_target})
+
+    _invalidate_paper_cache() if "_invalidate_paper_cache" in globals() else None
+    return _json_response(result)
+
+
+async def _api_paper_pos_breakeven(runner, request: web.Request) -> web.Response:
+    return await _smarttrade_action(runner, request, "breakeven")
+
+
+async def _api_paper_pos_partial_close(runner, request: web.Request) -> web.Response:
+    return await _smarttrade_action(runner, request, "partial_close")
+
+
+async def _api_paper_pos_edit_sl_tp(runner, request: web.Request) -> web.Response:
+    return await _smarttrade_action(runner, request, "edit_sl_tp")
+
+
 async def _api_paper_config_post(runner, request: web.Request) -> web.Response:
     is_admin = await _verify_admin_session(request)
     if not is_admin:
@@ -7939,6 +8099,8 @@ async def make_app(runner) -> web.Application:
     _register_golive(app, runner)
     from scheduler.ob_api import register as _register_ob
     _register_ob(app, runner)
+    from scheduler.ob_v1_api import register as _register_ob_v1
+    _register_ob_v1(app, runner)
     from scheduler.live_api import register as _register_live
     from scheduler.parity_api import register as _register_parity
     from scheduler.bracket_api import register as _register_bracket
@@ -7962,6 +8124,9 @@ async def make_app(runner) -> web.Application:
     app.router.add_post("/api/settings/auth/logout", _bind(_api_settings_auth_logout))
     app.router.add_get("/api/paper/config", _bind(_api_paper_config_get))
     app.router.add_post("/api/paper/config", _bind(_api_paper_config_post))
+    app.router.add_post("/api/paper/position/breakeven", _bind(_api_paper_pos_breakeven))
+    app.router.add_post("/api/paper/position/partial-close", _bind(_api_paper_pos_partial_close))
+    app.router.add_post("/api/paper/position/edit-sl-tp", _bind(_api_paper_pos_edit_sl_tp))
     app.router.add_get("/api/strategy/config", _bind(_api_strategy_config_get))
     app.router.add_post("/api/strategy/config", _bind(_api_strategy_config_post))
     app.router.add_post("/api/settings/toggle", _bind(_api_collector_toggle))

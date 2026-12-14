@@ -324,6 +324,7 @@ class AppRunner:
         self.oi_collector = BinanceFuturesOICollector(self.crypto_store)
         self._pending_paper_signals: list[tuple[CryptoSignal, object]] = []
         self._pending_swing: list[CryptoSignal] = []
+        self._retest_orders: dict = {}
         self._swing_seen: dict[str, int] = {}
         self._swing_last: dict[str, dict] = {}
         self._regime_daily: dict[str, tuple] = {}     # symbol -> (UTC day, Bars of closed daily bars)
@@ -747,15 +748,36 @@ class AppRunner:
                     if swing and settings.swing_partial_tp_r > 0 and not pos.partial_closed and current_price > 0:
                         if pos.r_multiple(current_price) >= settings.swing_partial_tp_r:
                             from analysis.paper_cycle import fees_for
-                            credit, p_net = pos.scale_out_tp1(current_price, fees_for(pos.symbol))
+                            prev_tp_stop = pos.stop_price
+                            credit, p_net = pos.scale_out_tp1(
+                                current_price, fees_for(pos.symbol), frac=settings.swing_partial_tp_frac
+                            )
                             if credit > 0:
                                 wallet += credit
                                 self._tick_notes.append(
-                                    f"partial TP (50% at {pos.r_multiple(current_price):.2f}R): "
+                                    f"partial TP ({int(settings.swing_partial_tp_frac * 100)}% at {pos.r_multiple(current_price):.2f}R): "
                                     f"net ₹{p_net:+.2f}, stop -> breakeven"
                                 )
                                 log.info("paper_trade_partial_tp", symbol=pos.symbol, net=round(p_net, 2),
                                          wallet=round(wallet, 2))
+                                if pos.stop_price != prev_tp_stop:
+                                    await self._delta_call("on_stop_change", pos.symbol, pos.stop_price,
+                                                           self._spec_of_pos(pos), True)
+
+                    if swing and settings.swing_breakeven_r > 0 and current_price > 0:
+                        if pos.r_multiple(current_price) >= settings.swing_breakeven_r:
+                            from analysis.paper_cycle import fees_for
+                            prev_be_stop = pos.stop_price
+                            if pos.move_to_breakeven(fees_for(pos.symbol)) and pos.stop_price != prev_be_stop:
+                                self._tick_notes.append(
+                                    f"auto-breakeven at {pos.r_multiple(current_price):.2f}R: "
+                                    f"stop {prev_be_stop:.6g} -> {pos.stop_price:.6g}"
+                                )
+                                log.info("paper_trade_auto_breakeven", symbol=pos.symbol,
+                                         r=round(pos.r_multiple(current_price), 2),
+                                         new_stop=pos.stop_price)
+                                await self._delta_call("on_stop_change", pos.symbol, pos.stop_price,
+                                                       self._spec_of_pos(pos), True)
 
                     if swing and settings.swing_lock_mode != "off":
                         side_i = 1 if getattr(pos.side, "value", pos.side) == "long" else -1
@@ -902,7 +924,8 @@ class AppRunner:
                                     peak_wallet=cycle.peak_wallet,
                                     positions=live, position_ids=live_ids)
 
-                # 2a. The swing book opens first: it is the book that passed the 5-year test.
+                # 2a. The swing book opens first: fill any Limit-on-Retest orders, then process new signals.
+                await self._process_retest_orders(cstate, cycle, cfg, now, pcfg, repo, states)
                 await self._open_swing_signals(cstate, cycle, cfg, now, pcfg, repo, states)
                 wallet = cstate.wallet
 
@@ -1597,6 +1620,9 @@ class AppRunner:
         per_coin = sb.per_coin_limit(now)
         for sig in sigs:
             log_id = await self._log_signal(sig)
+            if sig.symbol in self._retest_orders:
+                await self._mark_skipped(log_id, "retest_order_pending")
+                continue
             if sig.symbol in open_syms:
                 # 28 Oct 2026 (owner): up to per_coin swing trades on one coin, same direction, different strategies
                 mine = [(1 if str(getattr(p.side, "value", p.side)) == "long" else -1,
@@ -1741,6 +1767,27 @@ class AppRunner:
                 if why:
                     await self._mark_skipped(log_id, why)
                     continue
+            if settings.swing_retest_entry_pct > 0:
+                from analysis.smart_entry import RetestOrder, compute_retest_limit
+                entry_limit = compute_retest_limit(side, price, stop, settings.swing_retest_entry_pct)
+                ttl_min = max(15, int(settings.swing_retest_ttl_minutes or 120))
+                self._retest_orders[sig.symbol] = RetestOrder(
+                    symbol=sig.symbol, side=side, signal_type=sig.signal_type, timeframe=sig.timeframe,
+                    confidence=sig.confidence, signal_price=price, entry_limit=entry_limit,
+                    stop_price=stop, target_price=target, margin=margin, leverage=leverage,
+                    usdt_inr=usdt_inr, lot_step=lot_step, basis_bps=basis_bps, risk=risk,
+                    created_at=now, expires_at=now + timedelta(minutes=ttl_min),
+                    rating=getattr(sig, "rating", None),
+                    verdict_tag=(f"{verdict.tag()} ({settings.swing_regime_filter})" if verdict is not None else ""),
+                    bar_close_price=float(getattr(sig, "bar_close_price", 0.0) or 0.0),
+                    bar_close_ms=int(getattr(sig, "bar_close_ms", 0) or 0),
+                    log_id=log_id,
+                    risk_reason=sb.risk_reason(sig.signal_type, sig.timeframe, dd, streak, trusted),
+                    mirror=mirror,
+                )
+                log.info("swing_retest_queued", symbol=sig.symbol, side=sig.direction,
+                         signal_price=round(price, 6), entry_limit=round(entry_limit, 6), ttl_min=ttl_min)
+                continue
             pos = open_position(
                 symbol=sig.symbol, side=Side.LONG if side > 0 else Side.SHORT, entry_price=price,
                 margin=margin, leverage=leverage, fees=fees_for(sig.symbol),
@@ -1814,6 +1861,81 @@ class AppRunner:
                                    live=live_ok)
                 asyncio.create_task(self._post_trade_note(pos, cycle.id, facts, pcfg.alert_telegram))
             n_live_slots = self._live_slots_used(cstate.positions, live_coins)     # after live took it (or not)
+
+    async def _process_retest_orders(self, cstate, cycle, cfg, now, pcfg, repo, states) -> None:
+        """Fill or expire pending SmartTrade Limit-on-Retest swing entries."""
+        if not self._retest_orders:
+            return
+        from analysis import swing_book as sb
+        from analysis.paper_cycle import fees_for
+        from analysis.paper_trading import NO_SLIPPAGE, Side, open_position
+        from analysis.smart_entry import should_expire_retest, should_fill_retest
+
+        perp_map = await self._perp_prices() if settings.swing_perp_prices else {}
+        open_syms = {p.symbol for p in cstate.positions}
+        for sym, order in list(self._retest_orders.items()):
+            if sym in open_syms:
+                self._retest_orders.pop(sym, None)
+                continue
+            st = states.get(sym)
+            cur = float(perp_map.get(sym.upper()) or (st.current_price if st is not None else 0.0) or 0.0)
+            exp_reason = should_expire_retest(order, cur, now)
+            if exp_reason:
+                self._retest_orders.pop(sym, None)
+                if order.log_id:
+                    await self._mark_skipped(order.log_id, exp_reason)
+                log.info("swing_retest_expired", symbol=sym, reason=exp_reason, price=cur, limit=order.entry_limit)
+                continue
+            if not should_fill_retest(order, cur):
+                continue
+            if order.margin > cstate.wallet * 0.9:
+                self._retest_orders.pop(sym, None)
+                if order.log_id:
+                    await self._mark_skipped(order.log_id, "no_free_margin")
+                continue
+            pos = open_position(
+                symbol=order.symbol, side=Side.LONG if order.side > 0 else Side.SHORT,
+                entry_price=order.entry_limit, margin=order.margin, leverage=order.leverage,
+                fees=fees_for(order.symbol), stop_pct_of_margin=cfg.stop_pct_of_margin,
+                reward_risk=sb.REWARD_RISK, stop_price=order.stop_price, target_price=order.target_price,
+                opened_at=now, signal_type=order.signal_type, timeframe=order.timeframe,
+                confidence=order.confidence, expires_at=now + timedelta(minutes=settings.swing_hold_minutes),
+                usdt_inr=order.usdt_inr, lot_step=order.lot_step, slippage=NO_SLIPPAGE, trade_mode="swing",
+            )
+            self._retest_orders.pop(sym, None)
+            if pos.coin_qty <= 0:
+                if order.log_id:
+                    await self._mark_skipped(order.log_id, "below_one_lot")
+                continue
+            cstate.wallet -= pos.margin
+            row = await repo.open_position_atomic(cycle.id, pos, cstate.wallet)
+            await repo.add_trade_events([_event(
+                pos, cycle.id, now, "opened", "retest_limit", new=f"{order.entry_limit:.6g}",
+                note=(f"SWING LIMIT-ON-RETEST {order.timeframe} {pos.side.value} {order.signal_type} · "
+                      f"filled at {order.entry_limit:.6g} (signal {order.signal_price:.6g}) · "
+                      f"stop {order.stop_price:.6g} · target {order.target_price:.6g} · {order.leverage:.1f}x")
+            )])
+            cstate.position_ids[len(cstate.positions)] = row.id
+            cstate.positions.append(pos)
+            open_syms.add(sym)
+            log.info("swing_retest_filled", symbol=sym, side=pos.side.value,
+                     limit=order.entry_limit, signal=order.signal_price)
+            if pcfg.alert_telegram:
+                arrow = "LONG 🟢" if order.side > 0 else "SHORT 🔴"
+                await self.notifier.send_text(
+                    f"🎯 <b>Swing Retest Limit Filled</b> ({order.signal_type.replace('swing_', '')})\n"
+                    f"<b>{pos.symbol.upper()}</b> · {arrow}\n"
+                    f"Fill <b>${order.entry_limit:,.4f}</b> (signal ${order.signal_price:,.4f}) · "
+                    f"Stop <b>${order.stop_price:,.4f}</b> · Target <b>${order.target_price:,.4f}</b>",
+                    parse_mode=ParseMode.HTML,
+                )
+            try:
+                await self._mirror_delta_india(
+                    pos.symbol, pos.side.value, order.entry_limit, order.stop_price, order.target_price,
+                    order.signal_type, usdt_inr=pcfg.usdt_inr, timeframe=order.timeframe,
+                )
+            except Exception as e:  # noqa: BLE001
+                log.warning("delta_india_mirror_failed", symbol=pos.symbol, error=str(e)[:160])
 
     @staticmethod
     def _delta_targets() -> list[str]:

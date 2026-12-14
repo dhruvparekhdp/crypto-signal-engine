@@ -616,14 +616,27 @@ class Position:
             self.stop_price = candidate
         return moved
 
-    def scale_out_tp1(self, price: float, fees: FeeModel) -> tuple[float, float]:
+    def move_to_breakeven(self, fees: FeeModel) -> bool:
+        """Move stop to breakeven + round-trip fee buffer if tighter than current stop."""
+        if self.entry_price <= 0:
+            return False
+        s = self.sign
+        be_stop = self.entry_price * (1 + s * fees.round_trip_pct())
+        if s * (be_stop - self.stop_price) > 1e-12:
+            self.stop_price = be_stop
+            self.stop_moved_by_profit_lock = True
+            return True
+        return False
+
+    def scale_out_tp1(self, price: float, fees: FeeModel, frac: float = 0.5) -> tuple[float, float]:
         """
-        Scale out 50% at TP1 (+1.0R).
+        Scale out `frac` (default 50%) at TP1 and move stop to breakeven + fees.
         Returns (wallet_credit, net_pnl_realised).
         """
         if self.partial_closed or self.coin_qty <= 0:
             return 0.0, 0.0
-        close_qty = self.coin_qty * 0.5
+        clamped = min(max(float(frac), 0.1), 0.9)
+        close_qty = self.coin_qty * clamped
         gross, fee, freed = self.reduce(close_qty, price, fees)
         net = gross - fee
         self.partial_pnl += net

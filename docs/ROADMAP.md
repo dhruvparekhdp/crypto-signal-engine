@@ -109,3 +109,13 @@ Every experiment is recorded in the trial ledger (`run_lab --ledger-family ...`)
 | Weeks 3-6 | Q-4/Q-5/Q-6/Q-7 experiments (ledger + family-wise null on laptops), Q-10 research-tool fixes, X-2/X-3 |
 | Month 2-3 | Q-11 survivorship, Q-13 leak battery, A-1/A-3, I-1/I-2 home server, F-4 alarm review |
 | ~Month 3 | Go-live checklist (section 7) |
+
+## 9. SmartTrade & Platform Upgrade Plan (3Commas / Pionex / WunderTrading Benchmark)
+
+| Phase | Feature | Status | Details |
+|---|---|---|---|
+| **Phase 1** | **SmartTrade Multi-TP + Auto-Breakeven + Limit-on-Retest** | **Implemented (14 Dec)** | `swing_partial_tp_frac`, `swing_breakeven_r`, Delta `on_stop_change` sync on partial TP/BE, `analysis/smart_entry.py` Limit-on-Retest (`swing_retest_entry_pct`, `swing_retest_ttl_minutes`), and manual API endpoints (`/api/paper/position/breakeven`, `/partial-close`, `/edit-sl-tp`) |
+| **Phase 2** | **Bounded Futures Grid Sleeve (Low-ADX Chop)** | Planned | Deploy bounded range grid on `BTCUSD`/`ETHUSD`/`SOLUSD` when `ADX < 18` or `regime_wild_market` blocks trend signals, with hard outer SL (`-1.5%` to `-2%`) |
+| **Phase 2** | **TradingView Webhook Receiver (`/api/webhook/tv`)** | Planned | Secret-token authenticated webhook routing TradingView alerts through our `1%` risk sizer, `regime_gate`, basis guard, and Delta India executor |
+| **Phase 3** | **Risk Preset Profiles & Strategy Attribution UI** | Planned | Conservative (`0.5%`, `3x`), Balanced (`1.0%`, `5x`), Growth (`1.5%`, `5-10x`) presets + per-strategy R cards |
+| **Phase 3** | **Pyramiding Winners (No Martingale)** | Planned | Optional `+0.5R` scale-in only after trade locks breakeven (`>+1.0R`) and prints continuation; uncapped Martingale DCA on leveraged futures is explicitly forbidden |

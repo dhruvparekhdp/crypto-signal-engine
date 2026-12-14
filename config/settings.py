@@ -263,6 +263,10 @@ class Settings(BaseSettings):
     swing_trail_after_r: float = 3.0
     swing_trail_r: float = 1.0
     swing_partial_tp_r: float = 2.0            # 0 = off; scale out 50% at 2R on paper swing trades, trail rest
+    swing_partial_tp_frac: float = 0.5         # fraction of position closed at partial TP (0.1 - 0.9)
+    swing_breakeven_r: float = 0.0             # 0 = off; >0 auto-moves SL to breakeven + fees once R >= threshold
+    swing_retest_entry_pct: float = 0.0        # 0 = immediate market entry; >0 queues limit-on-retest (frac of stop dist)
+    swing_retest_ttl_minutes: int = 120        # minutes a Limit-on-Retest order stays active before expiring
     swing_conviction_sizing: bool = True       # scale paper risk 0.75x-1.25x from market_intel + news sentiment
     # The target always rests on Delta (owner 30 Oct 2026: "keep 3r normal swing target only, increase when it reaches
     # 2.5R +"): every trade opens with the normal 3R target; once the best price is swing_target_chase_after_r R in
