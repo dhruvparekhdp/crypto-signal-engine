@@ -5733,7 +5733,7 @@ async def _smarttrade_action(runner, request: web.Request, action: str) -> web.R
         pos.partial_pnl = getattr(row, "partial_pnl", 0.0)
         pos.stop_moved_by_profit_lock = getattr(row, "stop_moved_by_profit_lock", False)
 
-        states = runner.crypto_store.snapshot() if getattr(runner, "crypto_store", None) else {}
+        states = {st.symbol.lower(): st for st in await runner.crypto_store.get_all()} if getattr(runner, "crypto_store", None) else {}
         st = states.get(sym)
         mark = float(getattr(st, "current_price", 0.0) or row.entry_price)
         spec = spec_of(row.signal_type or "", getattr(row, "timeframe", "") or "")
@@ -5830,7 +5830,7 @@ async def _api_swing_grid(runner, request: web.Request) -> web.Response:
         return _json_response({"enabled": _SETTINGS.swing_grid_enabled, "active": [], "closed_recent": [], "total_realised_inr": 0.0})
     marks = {}
     if getattr(runner, "crypto_store", None):
-        marks = {k.upper(): float(getattr(v, "current_price", 0.0) or 0.0) for k, v in runner.crypto_store.snapshot().items()}
+        marks = {st.symbol.upper(): float(getattr(st, "current_price", 0.0) or 0.0) for st in await runner.crypto_store.get_all()}
     return _json_response({"enabled": _SETTINGS.swing_grid_enabled, **gs.status(marks)})
 
 
