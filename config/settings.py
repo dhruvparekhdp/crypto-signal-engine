@@ -267,6 +267,16 @@ class Settings(BaseSettings):
     swing_breakeven_r: float = 0.0             # 0 = off; >0 auto-moves SL to breakeven + fees once R >= threshold
     swing_retest_entry_pct: float = 0.0        # 0 = immediate market entry; >0 queues limit-on-retest (frac of stop dist)
     swing_retest_ttl_minutes: int = 120        # minutes a Limit-on-Retest order stays active before expiring
+    swing_grid_enabled: bool = False           # Phase 2: bounded futures grid in low-ADX chop
+    swing_grid_symbols: str = "btcusdt,ethusdt,solusdt"
+    swing_grid_adx_max: float = 18.0
+    swing_grid_band_pct: float = 0.03
+    swing_grid_outer_stop_pct: float = 0.015
+    swing_grid_alloc_inr: float = 150.0
+    tv_webhook_enabled: bool = False           # Phase 2: TradingView webhook receiver (/api/webhook/tv)
+    tv_webhook_secret: str = ""
+    pyramid_winners_enabled: bool = False      # Phase 3: scale-in +0.5R only on locked-BE winners (no Martingale)
+    pyramid_add_r: float = 0.5
     swing_conviction_sizing: bool = True       # scale paper risk 0.75x-1.25x from market_intel + news sentiment
     # The target always rests on Delta (owner 30 Oct 2026: "keep 3r normal swing target only, increase when it reaches
     # 2.5R +"): every trade opens with the normal 3R target; once the best price is swing_target_chase_after_r R in

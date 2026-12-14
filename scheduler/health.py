@@ -1286,6 +1286,7 @@ async def _api_swing(runner, request: web.Request) -> web.Response:
             }
             for o in getattr(runner, "_retest_orders", {}).values()
         ],
+        "grid": runner.grid_sleeve.status(marks) if getattr(runner, "grid_sleeve", None) else {"active": [], "closed_recent": [], "total_realised_inr": 0.0},
     })
 
 
@@ -5822,6 +5823,121 @@ async def _api_paper_pos_edit_sl_tp(runner, request: web.Request) -> web.Respons
     return await _smarttrade_action(runner, request, "edit_sl_tp")
 
 
+async def _api_swing_grid(runner, request: web.Request) -> web.Response:
+    """Phase 2: Bounded Futures Grid status."""
+    gs = getattr(runner, "grid_sleeve", None)
+    if gs is None:
+        return _json_response({"enabled": _SETTINGS.swing_grid_enabled, "active": [], "closed_recent": [], "total_realised_inr": 0.0})
+    marks = {}
+    if getattr(runner, "crypto_store", None):
+        marks = {k.upper(): float(getattr(v, "current_price", 0.0) or 0.0) for k, v in runner.crypto_store.snapshot().items()}
+    return _json_response({"enabled": _SETTINGS.swing_grid_enabled, **gs.status(marks)})
+
+
+async def _api_swing_presets_get(runner, request: web.Request) -> web.Response:
+    """Phase 3: List risk preset profiles and current values."""
+    from analysis.risk_presets import PRESETS
+    return _json_response({
+        "presets": PRESETS,
+        "current": {
+            "swing_risk_pct": _SETTINGS.swing_risk_pct,
+            "swing_risk_min": _SETTINGS.swing_risk_min,
+            "swing_max_leverage": _SETTINGS.swing_max_leverage,
+            "swing_breakeven_r": _SETTINGS.swing_breakeven_r,
+            "swing_partial_tp_r": _SETTINGS.swing_partial_tp_r,
+            "swing_partial_tp_frac": _SETTINGS.swing_partial_tp_frac,
+            "swing_retest_entry_pct": _SETTINGS.swing_retest_entry_pct,
+        },
+    })
+
+
+async def _api_swing_presets_post(runner, request: web.Request) -> web.Response:
+    """Phase 3: Apply a risk preset profile (conservative / balanced / growth)."""
+    if not await _verify_admin_session(request):
+        return _json_response({"error": "unauthorized"}, status=401)
+    try:
+        body = await request.json()
+    except Exception:
+        return _json_response({"error": "invalid_json"}, status=400)
+    from analysis.risk_presets import get_preset
+    name = str(body.get("preset", "")).strip().lower()
+    preset = get_preset(name)
+    if preset is None:
+        return _json_response({"error": "unknown_preset"}, status=400)
+    from config.overrides import apply as _apply
+    from storage.database import AsyncSessionFactory
+    from storage.repository import Repository
+    vals = preset["values"]
+    async with AsyncSessionFactory() as session:
+        await Repository(session).save_app_settings(vals)
+    _apply(_SETTINGS, vals)
+    return _json_response({"ok": True, "preset": name, "applied": vals})
+
+
+async def _api_webhook_tv(runner, request: web.Request) -> web.Response:
+    """Phase 2: TradingView webhook receiver (routes alerts through our risk/regime/Delta pipeline)."""
+    if not getattr(_SETTINGS, "tv_webhook_enabled", False):
+        return _json_response({"error": "webhook_disabled"}, status=403)
+    try:
+        body = await request.json()
+    except Exception:
+        return _json_response({"error": "invalid_json"}, status=400)
+
+    expected = str(getattr(_SETTINGS, "tv_webhook_secret", "") or "")
+    provided = str(request.headers.get("X-Webhook-Secret") or body.get("secret") or "")
+    import hmac
+    if not expected or not hmac.compare_digest(expected, provided):
+        return _json_response({"error": "unauthorized"}, status=401)
+
+    raw_sym = str(body.get("symbol", "")).strip().lower().replace("/", "").replace("-", "")
+    raw_side = str(body.get("side") or body.get("action") or "").strip().lower()
+    if raw_side in ("buy", "long"):
+        direction = "long"
+    elif raw_side in ("sell", "short"):
+        direction = "short"
+    else:
+        return _json_response({"error": "invalid_side"}, status=400)
+
+    price = float(body.get("price") or 0.0)
+    stop = float(body.get("stop") or body.get("sl") or 0.0)
+    target = float(body.get("target") or body.get("tp") or 0.0)
+    if not raw_sym or price <= 0 or stop <= 0:
+        return _json_response({"error": "symbol_price_and_stop_required"}, status=400)
+
+    s = 1 if direction == "long" else -1
+    if s * (price - stop) <= 0:
+        return _json_response({"error": "stop_on_wrong_side_of_price"}, status=400)
+    if target <= 0:
+        target = price + s * 3.0 * abs(price - stop)
+
+    tf = str(body.get("timeframe") or "4h").strip().lower()
+    strat = str(body.get("strategy") or "tv_alert").strip().lower().replace(" ", "_")
+    sig_type = strat if strat.startswith("swing_") else f"swing_{strat}"
+
+    from datetime import UTC, datetime
+    from analysis.crypto_signal import CryptoSignal
+    sig = CryptoSignal(
+        symbol=raw_sym,
+        signal_type=sig_type,
+        direction=direction,
+        trigger_description=f"TradingView webhook ({strat})",
+        confidence=float(body.get("confidence", 0.80)),
+        current_price=price,
+        target_price=target,
+        stop_loss=stop,
+        edge_pct=round(abs(target - price) / price * 100.0, 2),
+        stake_pct=1.0,
+        timeframe=tf,
+        sentiment_score=0.0,
+        indicators_summary=f"tv_webhook:{strat}",
+        timestamp=datetime.now(UTC),
+        trade_mode="swing",
+    )
+    if hasattr(runner, "_pending_swing"):
+        runner._pending_swing.append(sig)
+    return _json_response({"ok": True, "queued": raw_sym, "direction": direction, "signal_type": sig_type})
+
+
 async def _api_paper_config_post(runner, request: web.Request) -> web.Response:
     is_admin = await _verify_admin_session(request)
     if not is_admin:
@@ -8143,6 +8259,10 @@ async def make_app(runner) -> web.Application:
     app.router.add_get("/api/crypto/forecasts", _bind(_api_crypto_forecasts))
     app.router.add_get("/api/paper", _bind(_api_paper))
     app.router.add_get("/api/swing", _bind(_api_swing))
+    app.router.add_get("/api/swing/grid", _bind(_api_swing_grid))
+    app.router.add_get("/api/swing/presets", _bind(_api_swing_presets_get))
+    app.router.add_post("/api/swing/presets", _bind(_api_swing_presets_post))
+    app.router.add_post("/api/webhook/tv", _bind(_api_webhook_tv))
     app.router.add_get("/api/llm/budget", _bind(_api_llm_budget))
     app.router.add_get("/api/paper/events", _bind(_api_paper_events))
     app.router.add_get("/api/debug/coindcx", _bind(_api_debug_coindcx))

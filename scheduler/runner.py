@@ -325,6 +325,9 @@ class AppRunner:
         self._pending_paper_signals: list[tuple[CryptoSignal, object]] = []
         self._pending_swing: list[CryptoSignal] = []
         self._retest_orders: dict = {}
+        self._pyramided_keys: set[str] = set()
+        from analysis.grid_sleeve import BoundedGridManager
+        self.grid_sleeve = BoundedGridManager()
         self._swing_seen: dict[str, int] = {}
         self._swing_last: dict[str, dict] = {}
         self._regime_daily: dict[str, tuple] = {}     # symbol -> (UTC day, Bars of closed daily bars)
@@ -927,6 +930,8 @@ class AppRunner:
                 # 2a. The swing book opens first: fill any Limit-on-Retest orders, then process new signals.
                 await self._process_retest_orders(cstate, cycle, cfg, now, pcfg, repo, states)
                 await self._open_swing_signals(cstate, cycle, cfg, now, pcfg, repo, states)
+                if settings.swing_grid_enabled:
+                    await self._tick_grid_sleeve(now, states)
                 wallet = cstate.wallet
 
                 # 2. Consider new positions from queued signals.
@@ -1633,8 +1638,28 @@ class AppRunner:
                        if all(getattr(p, "trade_mode", "") == "swing" for p in cstate.positions if p.symbol == sig.symbol)
                        else "already_open_in_symbol")
                 if why:
-                    await self._mark_skipped(log_id, why)
-                    continue
+                    # Phase 3: allow a single winner-only pyramid add-on if enabled and SL is already at breakeven+
+                    pyramid_ok = False
+                    if settings.pyramid_winners_enabled:
+                        from analysis.risk_presets import can_pyramid_winner
+                        st_p = states.get(sig.symbol)
+                        cur_p = float(getattr(st_p, "current_price", 0.0) or sig.current_price or 0.0)
+                        for p in cstate.positions:
+                            if p.symbol == sig.symbol and getattr(p, "trade_mode", "") == "swing":
+                                p_side = getattr(p.side, "value", p.side)
+                                pkey = f"{sig.symbol}:{p_side}"
+                                ok_p, _ = can_pyramid_winner(
+                                    p_side, p.entry_price, p.initial_stop_price or p.stop_price,
+                                    p.stop_price, cur_p, sig.direction, pkey in self._pyramided_keys,
+                                )
+                                if ok_p:
+                                    pyramid_ok = True
+                                    self._pyramided_keys.add(pkey)
+                                    setattr(sig, "_pyramid_mult", float(settings.pyramid_add_r or 0.5))
+                                    break
+                    if not pyramid_ok:
+                        await self._mark_skipped(log_id, why)
+                        continue
             if sig.symbol in excluded:
                 await self._mark_skipped(log_id, "coin_without_edge")
                 continue
@@ -1708,6 +1733,8 @@ class AppRunner:
                                                                              trusted)
             if verdict is not None and getattr(verdict, "risk_mult", 1.0) != 1.0:
                 risk = max(min(settings.swing_risk_min, risk), risk * verdict.risk_mult)
+            if getattr(sig, "_pyramid_mult", None):
+                risk *= float(sig._pyramid_mult)
             if settings.swing_conviction_sizing and not mirror:
                 mi = getattr(self, "market_intel", None)
                 mult, _conv_why = sb.conviction_multiplier(
@@ -1765,8 +1792,28 @@ class AppRunner:
                 qty = bfilters.round_qty(sig.symbol, margin * leverage / (pcfg.usdt_inr * price))   # margin is INR
                 why = bfilters.check_order(sig.symbol, qty, price)
                 if why:
-                    await self._mark_skipped(log_id, why)
-                    continue
+                    # Phase 3: allow a single winner-only pyramid add-on if enabled and SL is already at breakeven+
+                    pyramid_ok = False
+                    if settings.pyramid_winners_enabled:
+                        from analysis.risk_presets import can_pyramid_winner
+                        st_p = states.get(sig.symbol)
+                        cur_p = float(getattr(st_p, "current_price", 0.0) or sig.current_price or 0.0)
+                        for p in cstate.positions:
+                            if p.symbol == sig.symbol and getattr(p, "trade_mode", "") == "swing":
+                                p_side = getattr(p.side, "value", p.side)
+                                pkey = f"{sig.symbol}:{p_side}"
+                                ok_p, _ = can_pyramid_winner(
+                                    p_side, p.entry_price, p.initial_stop_price or p.stop_price,
+                                    p.stop_price, cur_p, sig.direction, pkey in self._pyramided_keys,
+                                )
+                                if ok_p:
+                                    pyramid_ok = True
+                                    self._pyramided_keys.add(pkey)
+                                    setattr(sig, "_pyramid_mult", float(settings.pyramid_add_r or 0.5))
+                                    break
+                    if not pyramid_ok:
+                        await self._mark_skipped(log_id, why)
+                        continue
             if settings.swing_retest_entry_pct > 0:
                 from analysis.smart_entry import RetestOrder, compute_retest_limit
                 entry_limit = compute_retest_limit(side, price, stop, settings.swing_retest_entry_pct)
@@ -1855,6 +1902,25 @@ class AppRunner:
                                                          timeframe=getattr(sig, "timeframe", "") or "")
             except Exception as e:  # noqa: BLE001
                 log.warning("delta_india_mirror_failed", symbol=pos.symbol, error=str(e)[:160])
+
+    async def _tick_grid_sleeve(self, now, states) -> None:
+        """Phase 2: tick bounded futures grid on configured low-ADX chop symbols."""
+        perp_map = await self._perp_prices() if settings.swing_perp_prices else {}
+        syms = [s.strip().lower() for s in (settings.swing_grid_symbols or "").split(",") if s.strip()]
+        for sym in syms:
+            st = states.get(sym)
+            px = float(perp_map.get(sym.upper()) or (st.current_price if st is not None else 0.0) or 0.0)
+            reg = self._regime_now.get(sym) or self._regime_now.get(sym.upper())
+            adx = getattr(reg, "coin_adx", None) if reg is not None else None
+            ev = self.grid_sleeve.tick(
+                sym, px, adx, now,
+                adx_max=settings.swing_grid_adx_max,
+                band_pct=settings.swing_grid_band_pct,
+                outer_stop_pct=settings.swing_grid_outer_stop_pct,
+                alloc_inr=settings.swing_grid_alloc_inr,
+            )
+            if ev is not None:
+                log.info("grid_sleeve_event", **ev)
             if settings.trade_notes_enabled:           # AI plan step 7: written after the order, in its own task
                 from analysis.trade_notes import open_facts
                 facts = open_facts(pos, sig.signal_type, sig.timeframe, risk, verdict, getattr(sig, "rating", None),
@@ -1936,6 +2002,25 @@ class AppRunner:
                 )
             except Exception as e:  # noqa: BLE001
                 log.warning("delta_india_mirror_failed", symbol=pos.symbol, error=str(e)[:160])
+
+    async def _tick_grid_sleeve(self, now, states) -> None:
+        """Phase 2: tick bounded futures grid on configured low-ADX chop symbols."""
+        perp_map = await self._perp_prices() if settings.swing_perp_prices else {}
+        syms = [s.strip().lower() for s in (settings.swing_grid_symbols or "").split(",") if s.strip()]
+        for sym in syms:
+            st = states.get(sym)
+            px = float(perp_map.get(sym.upper()) or (st.current_price if st is not None else 0.0) or 0.0)
+            reg = self._regime_now.get(sym) or self._regime_now.get(sym.upper())
+            adx = getattr(reg, "coin_adx", None) if reg is not None else None
+            ev = self.grid_sleeve.tick(
+                sym, px, adx, now,
+                adx_max=settings.swing_grid_adx_max,
+                band_pct=settings.swing_grid_band_pct,
+                outer_stop_pct=settings.swing_grid_outer_stop_pct,
+                alloc_inr=settings.swing_grid_alloc_inr,
+            )
+            if ev is not None:
+                log.info("grid_sleeve_event", **ev)
 
     @staticmethod
     def _delta_targets() -> list[str]:
