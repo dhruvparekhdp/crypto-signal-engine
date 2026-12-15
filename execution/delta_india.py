@@ -9,9 +9,11 @@ User-Agent is required by Delta; without it requests get 4xx.
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import hmac
 import json
+import re
 import time
 from dataclasses import dataclass
 from typing import Any
@@ -104,10 +106,19 @@ class DeltaIndia:
             content=payload.encode() if payload else None,
             headers=headers, timeout=15,
         )
+        if r.status_code in (502, 503, 504) and method.upper() == "GET":
+            await asyncio.sleep(0.8)
+            r = await self._client.request(
+                method.upper(), url,
+                content=payload.encode() if payload else None,
+                headers=headers, timeout=15,
+            )
         try:
             data = r.json()
         except ValueError:
-            data = {"error": r.text[:200]}
+            clean = re.sub(r"<[^>]+>", " ", r.text)
+            clean = re.sub(r"\s+", " ", clean).strip()[:160]
+            data = {"error": clean or f"HTTP {r.status_code}"}
         if r.status_code >= 400 or (isinstance(data, dict) and data.get("success") is False):
             raise DeltaError(r.status_code, data)
         if raw:

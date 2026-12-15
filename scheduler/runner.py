@@ -2103,20 +2103,40 @@ class AppRunner:
     async def _delta_reconcile_job(self) -> None:
         """Every few minutes: each Delta book's positions vs ours; alert on anything Delta closed itself."""
         fails = getattr(self, "_delta_read_fails", {})
+        streaks = getattr(self, "_delta_outage_streak", {})
         seen: dict = {}
+        new_streaks: dict[str, int] = {}
         for target in self._delta_targets():
             events = await self._delta_call_one(target, "reconcile") or []
-            # a read error (exchange 'unavailable') alerts only when the same contract fails two runs in a row
+            label = "Delta India LIVE ₹" if target == "live" else "Delta DEMO" if target == "testnet" else "Delta shadow"
+            err_events = [e for e in events if e.get("event") in ("reconcile_error", "stop_check_error")]
             for e in events:
-                if e.get("event") == "reconcile_error":
+                if e.get("event") in ("reconcile_error", "stop_check_error"):
                     k = (target, e.get("delta_symbol"))
                     seen[k] = fails.get(k, 0) + 1
+            if err_events:
+                streak = streaks.get(target, 0) + 1
+                new_streaks[target] = streak
+                syms = ", ".join(dict.fromkeys(str(e.get("delta_symbol") or "?") for e in err_events))
+                sample_err = str(err_events[0].get("error") or "unknown")[:140]
+                sev = "🚨 [SEV-1 CRITICAL]" if streak >= 3 else "⚠️ [SEV-2]"
+                try:
+                    await self.notifier.send_text(
+                        f"{sev} {label} API error ({streak}x in a row) across {len(err_events)} check(s) [{syms}]: "
+                        f"{sample_err} — exchange stops remain active"
+                    )
+                except Exception:  # noqa: BLE001
+                    pass
+            elif streaks.get(target, 0) > 0:
+                try:
+                    await self.notifier.send_text(f"✅ [RECOVERED] {label} API reconcile healthy again")
+                except Exception:  # noqa: BLE001
+                    pass
             for e in events:
                 log.warning("delta_reconcile", target=target, **{k: v for k, v in e.items() if k != "event"},
                             kind=e.get("event"))
-                if e.get("event") == "reconcile_error" and seen.get((target, e.get("delta_symbol")), 0) < 2:
+                if e.get("event") in ("reconcile_error", "stop_check_error"):
                     continue
-                label = "Delta India LIVE ₹" if target == "live" else "Delta DEMO" if target == "testnet" else "Delta shadow"
                 if e.get("event") in ("kill_rule_tripped", "kill_rule_cleared", "profit_withdrawal_due",
                                       "profit_withdrawn", "capital_rules_mode"):
                     from execution.capital_rules import alert_text as rules_text
@@ -2142,6 +2162,7 @@ class AppRunner:
                 except Exception:  # noqa: BLE001
                     pass
         self._delta_read_fails = seen
+        self._delta_outage_streak = new_streaks
 
     _BRACKET_OPEN = "data/bracket_book.json"
     _BRACKET_CLOSED = "data/bracket_trades.jsonl"
