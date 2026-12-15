@@ -41,12 +41,11 @@ def test_a_note_is_trimmed_and_junk_is_no_note():
     assert len(long) <= tn.MAX_CHARS and long.endswith("…")
 
 
-def test_write_note_never_raises():
-    with patch("collectors.llm_client.ask_json", new=AsyncMock(side_effect=RuntimeError("all down"))):
-        assert asyncio.run(tn.write_note({"kind": "open"})) == ("", "")
-    reply = SimpleNamespace(data={"note": "Opened short."}, served_by="gemini/flash-lite", __bool__=lambda s: True)
-    with patch("collectors.llm_client.ask_json", new=AsyncMock(return_value=reply)):
-        assert asyncio.run(tn.write_note({"kind": "open"})) == ("Opened short.", "gemini/flash-lite")
+def test_write_note_template_and_never_raises():
+    out, by = asyncio.run(tn.write_note({"kind": "open", "coin": "BTCUSDT", "side": "long", "timeframe": "4h", "strategy": "donchian", "entry": 100, "stop": 95, "target": 115, "leverage": 5, "risk_pct_of_wallet": 1.0}))
+    assert by == "template"
+    assert "BTCUSDT" in out
+    assert asyncio.run(tn.write_note({})) == ("", "")
 
 
 @pytest.mark.asyncio

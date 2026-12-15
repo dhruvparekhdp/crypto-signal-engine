@@ -66,12 +66,43 @@ def clean_note(data: dict) -> str:
     return note if len(note) <= MAX_CHARS else note[: MAX_CHARS - 1].rsplit(" ", 1)[0] + "…"
 
 
+def format_template_note(facts: dict) -> str:
+    """Deterministic 0-token trade note formatter (replaces Gemini prose call)."""
+    kind = facts.get("kind")
+    coin = facts.get("coin", "")
+    side = facts.get("side", "")
+    strat = facts.get("strategy", "")
+    if kind == "open":
+        tf = facts.get("timeframe", "")
+        entry = facts.get("entry", 0)
+        stop = facts.get("stop", 0)
+        target = facts.get("target", 0)
+        lev = facts.get("leverage", 1)
+        risk = facts.get("risk_pct_of_wallet", 1.0)
+        delta_txt = " (also live on Delta)" if facts.get("also_on_live_delta") else ""
+        return clean_note({
+            "note": (
+                f"Opened {side} {coin} on {tf} ({strat}) at {entry} with {lev}x leverage{delta_txt}. "
+                f"Stop at {stop} ({facts.get('stop_distance_pct', 0)}%), target {target} (3R), risking {risk}% of wallet."
+            )
+        })
+    if kind == "close":
+        how = facts.get("how_it_ended", "")
+        r = facts.get("result_R", 0)
+        rs = facts.get("net_rupees", 0)
+        hrs = facts.get("ran_for_hours", 0)
+        news = facts.get("news_while_open") or []
+        news_txt = f" Headline while open: {news[0]}" if news else ""
+        return clean_note({
+            "note": (
+                f"Closed {side} {coin} ({strat}) via {how} after {hrs}h at {facts.get('exit', 0)} "
+                f"for {r:+}R (Rs {rs:+}).{news_txt}"
+            )
+        })
+    return ""
+
+
 async def write_note(facts: dict) -> tuple[str, str]:
-    """(note, served_by); ('', '') when no model answered. Never raises."""
-    try:
-        from collectors.llm_client import ask_json
-        reply = await ask_json("trade_note", NOTE_SYSTEM, json.dumps(facts, default=str), max_tokens=220,
-                               temperature=0.2, timeout=20.0)
-        return (clean_note(reply.data), reply.served_by) if reply else ("", "")
-    except Exception:  # noqa: BLE001 - a note is never worth an error
-        return "", ""
+    """(note, served_by); deterministic 0-token template."""
+    note = format_template_note(facts)
+    return (note, "template") if note else ("", "")

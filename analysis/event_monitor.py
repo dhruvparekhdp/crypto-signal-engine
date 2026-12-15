@@ -155,7 +155,7 @@ def parse_monitor(data: dict, known_ids: set[int]) -> dict:
 
 # ── When to check next ────────────────────────────────────────────────────
 
-BASE_MINUTES = {0: 25, 1: 25, 2: 25, 3: 20, 4: 10, 5: 5}   # 28 Oct 2026: calm checks every ~30 min (owner)
+BASE_MINUTES = {0: 25, 1: 25, 2: 25, 3: 20, 4: 25, 5: 5}   # 3-tier AI revamp: stop L4 10m spam loop
 
 
 def next_delay_minutes(max_level: int, rng: random.Random | None = None) -> float:

@@ -666,7 +666,7 @@ async def ask_json(role: str, system: str, user: str, *, max_tokens: int = 512,
                 if "cooling down" not in err_str:          # openai-shaped calls already set it from the reply
                     budget().cooldown_from_error(provider_name, model, str(exc))
             elif any(k in err_str for k in ("503", "service unavailable", "bad gateway")):
-                trip_circuit_breaker(provider_name, seconds=30, reason=str(exc))
+                trip_circuit_breaker(f"{provider_name}/{model}", seconds=30, reason=str(exc))
             log.warning("llm_provider_failed", role=role, provider=provider_name,
                         model=model, error=str(exc)[:200])
             failures.append(f"{provider_name}/{model}: {str(exc)[:160] or type(exc).__name__}")
