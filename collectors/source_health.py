@@ -107,7 +107,7 @@ def default_stale_after(name: str) -> float:
         if key == "fear_greed":
             minutes = float(getattr(settings, "fear_greed_refresh_minutes", 60) or 60)
             return polls_stale_after(minutes * 60.0)
-        fixed = {"binance_oi": 120.0, "rss": 300.0, "news": 300.0}
+        fixed = {"binance_oi": 120.0, "rss": 300.0, "news": 300.0, "market_intel": 300.0}
         if key in fixed:
             return polls_stale_after(fixed[key])
         attr = {

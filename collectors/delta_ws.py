@@ -103,7 +103,7 @@ class DeltaWSCollector:
             return
         self._symbols = symbols
         delta = [internal_to_delta(s) for s in symbols]
-        async with websockets.connect(URL, ping_interval=20, ping_timeout=20, open_timeout=15,
+        async with websockets.connect(URL, ping_interval=None, open_timeout=15,
                                       close_timeout=5, max_queue=4096) as ws:
             await ws.send(json.dumps({"type": "enable_heartbeat"}))
             await ws.send(json.dumps({"type": "subscribe", "payload": {"channels": [
